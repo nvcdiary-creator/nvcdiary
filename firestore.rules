@@ -1,0 +1,141 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidRoleCode(code) {
+      return code is string && code in ['o', 'b', 'd', 'c'];
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidRoleCode(data.roleCode) &&
+             data.divisionIndex is int && data.divisionIndex >= 0 && data.divisionIndex <= 2 &&
+             data.branchIndex is int && data.branchIndex >= 0 && data.branchIndex <= 6 &&
+             data.officerName is string && data.officerName.size() <= 80 &&
+             (data.roleCode != 'o' || data.officerName.size() >= 1) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 200 &&
+             data.profileReady is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWorkEntry(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             isValidDateString(data.day) &&
+             data.taskKey is string && data.taskKey.size() >= 1 && data.taskKey.size() <= 40 && data.taskKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+             data.taskName is string && data.taskName.size() >= 1 && data.taskName.size() <= 120 &&
+             data.count is int && data.count >= 0 && data.count <= 100000 &&
+             data.hours is int && data.hours >= 0 && data.hours <= 240 &&
+             data.minutes is int && data.minutes >= 0 && data.minutes <= 59 &&
+             data.totalMinutes is int && data.totalMinutes >= 0 && data.totalMinutes <= 14459 &&
+             data.details is list && data.details.size() <= 50 &&
+             (data.details.size() == 0 || (data.details[0] is string && data.details[0].size() <= 300)) &&
+             isValidRoleCode(data.roleScope) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStatusLog(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.logType is string && data.logType in ['added', 'resolved'] &&
+             data.amount is int && data.amount >= 1 && data.amount <= 100000 &&
+             data.dayMs is int && data.dayMs >= 1600000000000 && data.dayMs <= 4102444800000 &&
+             isValidDateString(data.day) &&
+             data.bsDate is string && data.bsDate.size() >= 1 && data.bsDate.size() <= 60 &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'roleCode', 'divisionIndex', 'branchIndex', 'officerName', 'displayName', 'profileReady', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'roleCode', 'divisionIndex', 'branchIndex', 'officerName', 'displayName', 'profileReady', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['roleCode', 'divisionIndex', 'branchIndex', 'officerName', 'displayName', 'profileReady', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /workEntries/{entryId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         incoming().keys().hasAll(['userId', 'day', 'taskKey', 'taskName', 'count', 'hours', 'minutes', 'totalMinutes', 'details', 'roleScope', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'day', 'taskKey', 'taskName', 'count', 'hours', 'minutes', 'totalMinutes', 'details', 'roleScope', 'createdAt', 'updatedAt']) &&
+                         isValidWorkEntry(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(entryId) &&
+                         isValidWorkEntry(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().day == existing().day &&
+                         incoming().taskKey == existing().taskKey &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['taskName', 'count', 'hours', 'minutes', 'totalMinutes', 'details', 'roleScope', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(entryId);
+      }
+
+      match /statusLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(logId) &&
+                         incoming().keys().hasAll(['userId', 'logType', 'amount', 'dayMs', 'day', 'bsDate', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'logType', 'amount', 'dayMs', 'day', 'bsDate', 'createdAt']) &&
+                         isValidStatusLog(incoming(), userId);
+
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(logId);
+      }
+    }
+  }
+}

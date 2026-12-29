@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">NVC Diary</string>
+    <string name="org_name">राष्ट्रिय सतर्कता केन्द्र</string>
+    <string name="app_subtitle">दैनिक कार्य डायरी तथा कार्यभार विश्लेषण</string>
+    <string name="tab_dashboard">ड्यासबोर्ड</string>
+    <string name="tab_daily">दैनिक कार्य</string>
+    <string name="tab_complaints">उजुरी स्थिति</string>
+    <string name="sign_in_google">Google बाट प्रवेश गर्नुहोस्</string>
+    <string name="sign_out">बाहिर निस्कनुहोस्</string>
+    <string name="enter_app">प्रवेश गर्नुहोस्</string>
+    <string name="save">सेभ गर्नुहोस्</string>
+    <string name="cancel">रद्द गर्नुहोस्</string>
+    <string name="close">बन्द गर्नुहोस्</string>
+    <string name="add">थप्नुहोस्</string>
+    <string name="back">पछाडि जानुहोस्</string>
+    <string name="officer_name_label">अधिकृतको नाम</string>
+    <string name="officer_name_hint">आफ्नो पूरा नाम लेख्नुहोस्</string>
+    <string name="officer_name_error">कृपया अधिकृतको नाम लेख्नुहोस्।</string>
+</resources>

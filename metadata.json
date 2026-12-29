@@ -1,0 +1,6 @@
+{
+  "name": "NVC Diary",
+  "description": "राष्ट्रिय सतर्कता केन्द्रका कर्मचारीहरूको दैनिक कार्य डायरी, उजुरी स्थिति ट्र्याकिङ र कार्यभार विश्लेषण एप।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

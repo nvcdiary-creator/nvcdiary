@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Crisp rounded diary document sheet centered inside 66dp safe zone -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M36,28h24l12,12v34c0,4.4 -3.6,8 -8,8H36c-4.4,0 -8,-3.6 -8,-8V36c0,-4.4 3.6,-8 8,-8z" />
+    <!-- Folded corner accent -->
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M60,28l12,12h-8c-2.2,0 -4,-1.8 -4,-4V28z" />
+    <!-- Minimal diary lines -->
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M36,44h18v3H36zM36,52h16v3H36zM36,60h12v3H36z" />
+    <!-- Stylized feather quill inspired by NVC Diary logo -->
+    <path android:pathData="M48,74c2,-10 7,-20 15,-29c6,-7 13,-12 19,-15c-1,9 -4,19 -11,28c-6,8 -14,13 -23,16z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="82"
+                android:startY="30"
+                android:endX="48"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#2563EB" android:offset="0.0" />
+                <item android:color="#10B981" android:offset="0.58" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Feather central spine -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M45,76c6,-9 16,-22 33,-41l1.5,1.5c-17,19 -26,32 -32,41z" />
+</vector>

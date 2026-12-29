@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated NVC employee profile storing role, division, branch, and typed officer name.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the signed-in employee."
+        },
+        "roleCode": {
+          "type": "string",
+          "enum": ["o", "b", "d", "c"],
+          "description": "NVC role code: o=अधिकृत, b=शाखा प्रमुख, d=महाशाखा प्रमुख, c=केन्द्र प्रमुख."
+        },
+        "divisionIndex": {
+          "type": "integer",
+          "description": "Selected division index (0..2)."
+        },
+        "branchIndex": {
+          "type": "integer",
+          "description": "Selected branch index within division (0..6)."
+        },
+        "officerName": {
+          "type": "string",
+          "description": "Custom name entered by the officer on login."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Formatted Nepali role and unit label."
+        },
+        "profileReady": {
+          "type": "boolean",
+          "description": "Whether initial role setup has been completed."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "roleCode", "divisionIndex", "branchIndex", "officerName", "displayName", "profileReady", "createdAt", "updatedAt"]
+    },
+    "WorkEntry": {
+      "title": "WorkEntry",
+      "description": "Daily work diary entry for a specific Nepali task category and Kathmandu date.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "day": {
+          "type": "string",
+          "description": "Kathmandu date in YYYY-MM-DD format."
+        },
+        "taskKey": {
+          "type": "string",
+          "description": "Stable ASCII slug for the task category."
+        },
+        "taskName": {
+          "type": "string",
+          "description": "Nepali display title of the task."
+        },
+        "count": {
+          "type": "integer",
+          "description": "Number of completed items for this task."
+        },
+        "hours": {
+          "type": "integer",
+          "description": "Hours spent."
+        },
+        "minutes": {
+          "type": "integer",
+          "description": "Minutes spent (0..59)."
+        },
+        "totalMinutes": {
+          "type": "integer",
+          "description": "Total duration in minutes (hours * 60 + minutes)."
+        },
+        "details": {
+          "type": "array",
+          "description": "Optional list of office names, report topics, meeting subjects, or work descriptions."
+        },
+        "roleScope": {
+          "type": "string",
+          "enum": ["o", "b", "d", "c"],
+          "description": "Role code active when recording the work entry."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "day", "taskKey", "taskName", "count", "hours", "minutes", "totalMinutes", "details", "roleScope", "createdAt", "updatedAt"]
+    },
+    "ComplaintStatusLog": {
+      "title": "ComplaintStatusLog",
+      "description": "Complaint addition or resolution log entry for NVC workload tracking.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID."
+        },
+        "logType": {
+          "type": "string",
+          "enum": ["added", "resolved"],
+          "description": "Whether complaints were added or resolved."
+        },
+        "amount": {
+          "type": "integer",
+          "description": "Positive integer count of complaints."
+        },
+        "dayMs": {
+          "type": "integer",
+          "description": "UTC midnight timestamp in milliseconds for Kathmandu date."
+        },
+        "day": {
+          "type": "string",
+          "description": "Kathmandu date in YYYY-MM-DD format."
+        },
+        "bsDate": {
+          "type": "string",
+          "description": "Formatted Bikram Sambat date string."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": ["userId", "logType", "amount", "dayMs", "day", "bsDate", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Employee profile and active NVC role configuration."
+    },
+    "/users/{userId}/workEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/WorkEntry" },
+      "description": "Daily work entries scoped strictly to the owning authenticated user."
+    },
+    "/users/{userId}/statusLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ComplaintStatusLog" },
+      "description": "Complaint addition and resolution logs scoped strictly to the owning authenticated user."
+    }
+  }
+}
