@@ -194,7 +194,7 @@ class NvcViewModel(
             _currentTab.value = DiaryTab.DASHBOARD
           }
           _showProfileDialog.value = false
-          _snackbarMessage.value = "प्रोफाइल Firebase मा सुरक्षित गरियो।"
+          _snackbarMessage.value = "प्रोफाइल सुरक्षित गरियो।"
           onSuccess()
         },
         onFailure = { e ->

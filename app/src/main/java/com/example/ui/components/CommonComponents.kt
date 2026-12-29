@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Icon
@@ -224,25 +223,13 @@ fun NvcTopHeader(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          Text(
-            text = "$roleLabel • $bsDateToday",
-            style = MaterialTheme.typography.bodySmall,
-            color = NvcTheme.colors.textSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-          )
-          Icon(
-            imageVector = Icons.Rounded.CloudDone,
-            contentDescription = "Firebase मा सुरक्षित",
-            tint = NvcTheme.colors.accentEmerald,
-            modifier = Modifier.size(14.dp),
-          )
-        }
+        Text(
+          text = "$roleLabel • $bsDateToday",
+          style = MaterialTheme.typography.bodySmall,
+          color = NvcTheme.colors.textSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
       }
       Box(
         modifier = Modifier
@@ -315,30 +302,3 @@ fun NepaliEmptyState(
   }
 }
 
-@Composable
-fun SyncBadge(modifier: Modifier = Modifier) {
-  Surface(
-    modifier = modifier,
-    shape = RoundedCornerShape(99.dp),
-    color = NvcTheme.colors.tintEmerald,
-    border = BorderStroke(1.dp, NvcTheme.colors.accentEmerald.copy(alpha = 0.35f)),
-  ) {
-    Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.CloudDone,
-        contentDescription = null,
-        tint = NvcTheme.colors.accentEmerald,
-        modifier = Modifier.size(14.dp),
-      )
-      Text(
-        text = "Firebase सिंक",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = NvcTheme.colors.accentEmerald,
-      )
-    }
-  }
-}

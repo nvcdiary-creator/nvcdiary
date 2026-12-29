@@ -80,7 +80,6 @@ import com.example.data.DashboardPeriod
 import com.example.data.DetailModalType
 import com.example.data.UserProfile
 import com.example.data.WorkEntry
-import com.example.ui.components.SyncBadge
 import com.example.ui.components.TaskIconBadge
 import com.example.ui.components.accentForeground
 import com.example.ui.components.rememberNepaliSpeechController
@@ -734,8 +733,6 @@ fun ProfileSettingsDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        SyncBadge()
         Spacer(modifier = Modifier.height(14.dp))
 
         // Role
