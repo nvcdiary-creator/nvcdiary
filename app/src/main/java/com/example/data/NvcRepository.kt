@@ -77,19 +77,26 @@ class NvcRepository(
     val path = "users/$userId"
     return try {
       val uid = requireUserId(userId)
-      val cleanOfficerName = if (roleCode == "o") officerName.trim().take(80) else ""
-      if (roleCode == "o" && cleanOfficerName.isEmpty()) {
+      val callerEmail = auth.currentUser?.email.orEmpty().trim()
+      val isSuperAdmin = NvcOrg.isSuperAdmin(callerEmail)
+      val effectiveRoleCode = when {
+        existingProfile != null && !isSuperAdmin -> existingProfile.roleCode
+        !isSuperAdmin -> "o"
+        roleCode in listOf("o", "b", "d", "c") -> roleCode
+        else -> "o"
+      }
+      val cleanOfficerName = if (effectiveRoleCode == "o") officerName.trim().take(80) else ""
+      if (effectiveRoleCode == "o" && cleanOfficerName.isEmpty()) {
         return Result.failure(IllegalArgumentException("कृपया अधिकृतको नाम लेख्नुहोस्।"))
       }
       val safeDivIdx = divisionIndex.coerceIn(0, 2)
       val maxBranch = NvcOrg.DIVISIONS[safeDivIdx].branches.lastIndex
       val safeBranchIdx = branchIndex.coerceIn(0, maxBranch)
-      val displayName = NvcOrg.formatDisplayName(roleCode, safeDivIdx, safeBranchIdx, cleanOfficerName).take(200)
+      val displayName = NvcOrg.formatDisplayName(effectiveRoleCode, safeDivIdx, safeBranchIdx, cleanOfficerName).take(200)
 
       val docRef = db.collection("users").document(uid)
       if (existingProfile?.createdAt != null) {
-        val updateMap = mapOf(
-          "roleCode" to roleCode,
+        val updateMap = mutableMapOf<String, Any>(
           "divisionIndex" to safeDivIdx.toLong(),
           "branchIndex" to safeBranchIdx.toLong(),
           "officerName" to cleanOfficerName,
@@ -97,19 +104,29 @@ class NvcRepository(
           "profileReady" to true,
           "updatedAt" to FieldValue.serverTimestamp(),
         )
+        if (isSuperAdmin) {
+          updateMap["roleCode"] = effectiveRoleCode
+        }
+        if (callerEmail.isNotEmpty()) {
+          updateMap["email"] = callerEmail.take(200)
+        }
         docRef.update(updateMap).await()
       } else {
-        val createMap = mapOf(
+        val createMap = mutableMapOf<String, Any>(
           "userId" to uid,
-          "roleCode" to roleCode,
+          "roleCode" to effectiveRoleCode,
           "divisionIndex" to safeDivIdx.toLong(),
           "branchIndex" to safeBranchIdx.toLong(),
           "officerName" to cleanOfficerName,
           "displayName" to displayName,
           "profileReady" to true,
+          "accountActive" to true,
           "createdAt" to FieldValue.serverTimestamp(),
           "updatedAt" to FieldValue.serverTimestamp(),
         )
+        if (callerEmail.isNotEmpty()) {
+          createMap["email"] = callerEmail.take(200)
+        }
         docRef.set(createMap).await()
       }
 
@@ -117,11 +134,13 @@ class NvcRepository(
         UserProfile(
           id = uid,
           userId = uid,
-          roleCode = roleCode,
+          roleCode = effectiveRoleCode,
           divisionIndex = safeDivIdx.toLong(),
           branchIndex = safeBranchIdx.toLong(),
           officerName = cleanOfficerName,
           displayName = displayName,
+          email = callerEmail,
+          accountActive = existingProfile?.accountActive ?: true,
           profileReady = true,
           createdAt = existingProfile?.createdAt,
         )
@@ -313,6 +332,161 @@ class NvcRepository(
       throw e
     } catch (e: Exception) {
       handleFirestoreError(e, OperationType.DELETE, path)
+      Result.failure(e)
+    }
+  }
+
+  // --- Hierarchical RBAC & Super Admin Queries ---
+  suspend fun fetchScopedTeamBundles(callerProfile: UserProfile): Result<List<EmployeeWorkloadBundle>> {
+    return try {
+      val uid = requireUserId()
+      val isSuperAdmin = NvcOrg.isSuperAdmin(auth.currentUser?.email)
+      val role = callerProfile.roleCode
+      if (role == "o" && !isSuperAdmin) {
+        return Result.success(emptyList())
+      }
+
+      val usersQuery = when {
+        isSuperAdmin || role == "c" -> db.collection("users")
+        role == "d" -> db.collection("users").whereEqualTo("divisionIndex", callerProfile.divisionIndex)
+        role == "b" -> db.collection("users")
+          .whereEqualTo("divisionIndex", callerProfile.divisionIndex)
+          .whereEqualTo("branchIndex", callerProfile.branchIndex)
+        else -> return Result.success(emptyList())
+      }
+
+      val usersSnap = usersQuery.get().await()
+      val profiles = usersSnap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        .filter { it.profileReady && it.userId != uid }
+        .distinctBy { it.userId }
+        .filter { target ->
+          when (role) {
+            "c" -> target.roleCode in listOf("d", "b", "o")
+            "d" -> target.divisionIndex == callerProfile.divisionIndex && target.roleCode in listOf("b", "o")
+            "b" -> target.divisionIndex == callerProfile.divisionIndex &&
+              target.branchIndex == callerProfile.branchIndex &&
+              target.roleCode == "o"
+            else -> false
+          }
+        }
+
+      val bundles = profiles.map { target ->
+        val workSnap = db.collection("users").document(target.userId).collection("workEntries").get().await()
+        val logSnap = db.collection("users").document(target.userId).collection("statusLogs").get().await()
+        EmployeeWorkloadBundle(
+          profile = target,
+          workEntries = workSnap.toObjects(WorkEntry::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+          statusLogs = logSnap.toObjects(ComplaintStatusLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+        )
+      }
+      Result.success(bundles)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.LIST, "users")
+      Result.failure(e)
+    }
+  }
+
+  fun observeAllUsersForAdmin(): Flow<List<UserProfile>> = flow {
+    val email = auth.currentUser?.email
+    if (!NvcOrg.isSuperAdmin(email)) {
+      emit(emptyList())
+      return@flow
+    }
+    emitAll(
+      db.collection("users")
+        .snapshots()
+        .map { snap ->
+          snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedWith(compareBy<UserProfile> { it.divisionIndex }.thenBy { it.branchIndex }.thenBy { it.displayName })
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          throw error
+        }
+    )
+  }
+
+  fun observeRoleAuditLogsForAdmin(): Flow<List<RoleAuditLog>> = flow {
+    val email = auth.currentUser?.email
+    if (!NvcOrg.isSuperAdmin(email)) {
+      emit(emptyList())
+      return@flow
+    }
+    emitAll(
+      db.collection("roleAuditLogs")
+        .snapshots()
+        .map { snap ->
+          snap.toObjects(RoleAuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            .sortedByDescending { it.createdAt?.seconds ?: 0L }
+        }
+        .catch { error ->
+          if (error is CancellationException) throw error
+          throw error
+        }
+    )
+  }
+
+  suspend fun updateUserRoleByAdmin(
+    targetProfile: UserProfile,
+    newRoleCode: String,
+    newDivisionIndex: Int,
+    newBranchIndex: Int,
+    accountActive: Boolean,
+  ): Result<Unit> {
+    val adminUid = requireUserId()
+    val adminEmail = auth.currentUser?.email.orEmpty().trim()
+    if (!NvcOrg.isSuperAdmin(adminEmail)) {
+      return Result.failure(SecurityException("भूमिका परिवर्तन गर्ने अनुमति केवल Super Admin लाई मात्र छ।"))
+    }
+    if (newRoleCode !in listOf("o", "b", "d", "c")) {
+      return Result.failure(IllegalArgumentException("अमान्य भूमिका कोड।"))
+    }
+    val safeDiv = newDivisionIndex.coerceIn(0, 2)
+    val safeBranch = newBranchIndex.coerceIn(0, NvcOrg.DIVISIONS[safeDiv].branches.lastIndex)
+    val fallbackOfficerName = targetProfile.officerName.ifBlank {
+      if (newRoleCode == "o") targetProfile.email.substringBefore("@").ifBlank { "अधिकृत" } else ""
+    }
+    val newDisplayName = NvcOrg.formatDisplayName(newRoleCode, safeDiv, safeBranch, fallbackOfficerName).take(200)
+
+    val path = "users/${targetProfile.userId}"
+    return try {
+      val batch = db.batch()
+      val userRef = db.collection("users").document(targetProfile.userId)
+      batch.update(
+        userRef,
+        mapOf(
+          "roleCode" to newRoleCode,
+          "divisionIndex" to safeDiv.toLong(),
+          "branchIndex" to safeBranch.toLong(),
+          "officerName" to fallbackOfficerName.take(80),
+          "displayName" to newDisplayName,
+          "accountActive" to accountActive,
+          "updatedAt" to FieldValue.serverTimestamp(),
+        )
+      )
+
+      val auditRef = db.collection("roleAuditLogs").document()
+      batch.set(
+        auditRef,
+        mapOf(
+          "adminUserId" to adminUid,
+          "adminEmail" to NvcOrg.SUPER_ADMIN_EMAIL,
+          "targetUserId" to targetProfile.userId,
+          "targetEmail" to targetProfile.email.take(200),
+          "targetDisplayName" to newDisplayName,
+          "previousRole" to targetProfile.roleCode,
+          "newRole" to newRoleCode,
+          "createdAt" to FieldValue.serverTimestamp(),
+        )
+      )
+      batch.commit().await()
+      Result.success(Unit)
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
+      handleFirestoreError(e, OperationType.WRITE, path)
       Result.failure(e)
     }
   }

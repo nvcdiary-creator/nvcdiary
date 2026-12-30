@@ -197,6 +197,7 @@ fun NvcTopHeader(
     modifier = modifier.fillMaxWidth(),
     containerColor = NvcTheme.colors.cardSurface,
     shape = RoundedCornerShape(18.dp),
+    elevation = 2.dp,
     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
     onClick = onProfileClick,
   ) {
@@ -235,12 +236,6 @@ fun NvcTopHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
-          )
-          Icon(
-            imageVector = Icons.Rounded.CloudDone,
-            contentDescription = "Firebase मा सुरक्षित",
-            tint = NvcTheme.colors.accentEmerald,
-            modifier = Modifier.size(14.dp),
           )
         }
       }
@@ -316,29 +311,36 @@ fun NepaliEmptyState(
 }
 
 @Composable
-fun SyncBadge(modifier: Modifier = Modifier) {
+fun StatusBadge(
+  text: String,
+  color: Color,
+  backgroundColor: Color,
+  modifier: Modifier = Modifier,
+) {
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(99.dp),
-    color = NvcTheme.colors.tintEmerald,
-    border = BorderStroke(1.dp, NvcTheme.colors.accentEmerald.copy(alpha = 0.35f)),
+    color = backgroundColor,
+    border = BorderStroke(1.dp, color.copy(alpha = 0.28f)),
   ) {
-    Row(
+    Text(
+      text = text,
+      style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+      color = color,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
       modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      Icon(
-        imageVector = Icons.Rounded.CloudDone,
-        contentDescription = null,
-        tint = NvcTheme.colors.accentEmerald,
-        modifier = Modifier.size(14.dp),
-      )
-      Text(
-        text = "Firebase सिंक",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-        color = NvcTheme.colors.accentEmerald,
-      )
-    }
+    )
   }
+}
+
+@Composable
+fun SyncBadge(modifier: Modifier = Modifier) {
+  // Kept as a no-op/clean badge placeholder only if referenced, without Firebase branding
+  StatusBadge(
+    text = "सक्रिय",
+    color = NvcTheme.colors.accentEmerald,
+    backgroundColor = NvcTheme.colors.tintEmerald,
+    modifier = modifier,
+  )
 }

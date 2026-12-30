@@ -51,6 +51,11 @@ data class TaskDefinition(
 )
 
 object NvcOrg {
+  const val SUPER_ADMIN_EMAIL = "nvcdiary@gmail.com"
+
+  fun isSuperAdmin(email: String?): Boolean =
+    email?.trim()?.equals(SUPER_ADMIN_EMAIL, ignoreCase = true) == true
+
   val ROLES = listOf(
     NvcRoleOption("o", "अधिकृत"),
     NvcRoleOption("b", "शाखा प्रमुख"),

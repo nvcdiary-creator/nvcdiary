@@ -4,13 +4,16 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.NepaliUtils
+import com.example.core.NvcOrg
 import com.example.core.TaskDefinition
 import com.example.data.ComplaintPeriod
 import com.example.data.ComplaintStatusLog
 import com.example.data.DashboardPeriod
 import com.example.data.DetailModalType
 import com.example.data.DiaryTab
+import com.example.data.EmployeeWorkloadBundle
 import com.example.data.NvcRepository
+import com.example.data.RoleAuditLog
 import com.example.data.UiState
 import com.example.data.UserProfile
 import com.example.data.WorkEntry
@@ -81,8 +84,38 @@ class NvcViewModel(
       initialValue = UiState.Loading,
     )
 
-  private val _currentTab = MutableStateFlow(DiaryTab.DAILY)
+  private val _currentTab = MutableStateFlow(DiaryTab.DASHBOARD)
   val currentTab: StateFlow<DiaryTab> = _currentTab.asStateFlow()
+
+  private val _selectedDiaryDateIso = MutableStateFlow(NepaliUtils.todayIso())
+  val selectedDiaryDateIso: StateFlow<String> = _selectedDiaryDateIso.asStateFlow()
+
+  private val _teamBundlesState = MutableStateFlow<UiState<List<EmployeeWorkloadBundle>>>(UiState.Success(emptyList()))
+  val teamBundlesState: StateFlow<UiState<List<EmployeeWorkloadBundle>>> = _teamBundlesState.asStateFlow()
+
+  private val _isRefreshingTeam = MutableStateFlow(false)
+  val isRefreshingTeam: StateFlow<Boolean> = _isRefreshingTeam.asStateFlow()
+
+  // Drill-down filters preserved across Dashboard & Analytics
+  private val _selectedDivisionFilter = MutableStateFlow<Int?>(null)
+  val selectedDivisionFilter: StateFlow<Int?> = _selectedDivisionFilter.asStateFlow()
+
+  private val _selectedBranchFilter = MutableStateFlow<Int?>(null)
+  val selectedBranchFilter: StateFlow<Int?> = _selectedBranchFilter.asStateFlow()
+
+  private val _selectedEmployeeId = MutableStateFlow<String?>(null)
+  val selectedEmployeeId: StateFlow<String?> = _selectedEmployeeId.asStateFlow()
+
+  private val _showAdminSheet = MutableStateFlow(false)
+  val showAdminSheet: StateFlow<Boolean> = _showAdminSheet.asStateFlow()
+
+  val adminUsersState: StateFlow<List<UserProfile>> = repository.observeAllUsersForAdmin()
+    .catch { emit(emptyList()) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+  val roleAuditLogsState: StateFlow<List<RoleAuditLog>> = repository.observeRoleAuditLogsForAdmin()
+    .catch { emit(emptyList()) }
+    .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
   private val _isInquiryOpen = MutableStateFlow(false)
   val isInquiryOpen: StateFlow<Boolean> = _isInquiryOpen.asStateFlow()
@@ -116,7 +149,76 @@ class NvcViewModel(
   fun applyDefaultTabForRole(roleCode: String) {
     if (_tabInitialized.value) return
     _tabInitialized.value = true
-    _currentTab.value = if (roleCode == "c") DiaryTab.DASHBOARD else DiaryTab.DAILY
+    _currentTab.value = DiaryTab.DASHBOARD
+  }
+
+  fun setDiaryDateIso(iso: String) {
+    _selectedDiaryDateIso.value = iso
+  }
+
+  fun setDivisionFilter(divIdx: Int?) {
+    _selectedDivisionFilter.value = divIdx
+    _selectedBranchFilter.value = null
+    _selectedEmployeeId.value = null
+  }
+
+  fun setBranchFilter(branchIdx: Int?) {
+    _selectedBranchFilter.value = branchIdx
+    _selectedEmployeeId.value = null
+  }
+
+  fun setEmployeeFilter(userId: String?) {
+    _selectedEmployeeId.value = userId
+  }
+
+  fun setShowAdminSheet(show: Boolean) {
+    _showAdminSheet.value = show
+  }
+
+  fun refreshTeamBundles(callerProfile: UserProfile, showSpinner: Boolean = true) {
+    if (callerProfile.roleCode == "o" && !NvcOrg.isSuperAdmin(callerProfile.email)) {
+      _teamBundlesState.value = UiState.Success(emptyList())
+      return
+    }
+    viewModelScope.launch {
+      if (showSpinner) _isRefreshingTeam.value = true
+      val res = repository.fetchScopedTeamBundles(callerProfile)
+      _isRefreshingTeam.value = false
+      res.fold(
+        onSuccess = { _teamBundlesState.value = UiState.Success(it) },
+        onFailure = { e -> _teamBundlesState.value = UiState.Error(e.message ?: "टोली डेटा लोड गर्न सकिएन।") },
+      )
+    }
+  }
+
+  fun updateUserRoleByAdmin(
+    targetProfile: UserProfile,
+    newRoleCode: String,
+    newDivisionIndex: Int,
+    newBranchIndex: Int,
+    accountActive: Boolean,
+    callerProfile: UserProfile,
+  ) {
+    viewModelScope.launch {
+      _isSaving.value = true
+      val res = repository.updateUserRoleByAdmin(
+        targetProfile = targetProfile,
+        newRoleCode = newRoleCode,
+        newDivisionIndex = newDivisionIndex,
+        newBranchIndex = newBranchIndex,
+        accountActive = accountActive,
+      )
+      _isSaving.value = false
+      res.fold(
+        onSuccess = {
+          _snackbarMessage.value = "${targetProfile.displayName} को भूमिका अद्यावधिक गरियो।"
+          refreshTeamBundles(callerProfile, showSpinner = false)
+        },
+        onFailure = { e ->
+          _snackbarMessage.value = e.message ?: "भूमिका परिवर्तन गर्न सकिएन।"
+        }
+      )
+    }
   }
 
   fun selectTab(tab: DiaryTab) {
@@ -190,11 +292,8 @@ class NvcViewModel(
       _isSaving.value = false
       result.fold(
         onSuccess = {
-          if (roleCode == "c" && _currentTab.value == DiaryTab.DAILY) {
-            _currentTab.value = DiaryTab.DASHBOARD
-          }
           _showProfileDialog.value = false
-          _snackbarMessage.value = "प्रोफाइल Firebase मा सुरक्षित गरियो।"
+          _snackbarMessage.value = "प्रोफाइल सुरक्षित गरियो।"
           onSuccess()
         },
         onFailure = { e ->

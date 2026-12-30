@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,13 +59,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.NepaliUtils
+import com.example.core.NvcOrg
+import com.example.core.WorkloadAnalytics
 import com.example.data.ComplaintStatusLog
 import com.example.data.DashboardPeriod
 import com.example.data.DetailModalType
+import com.example.data.EmployeeWorkloadBundle
+import com.example.data.UserProfile
 import com.example.data.WorkEntry
+import com.example.ui.components.ComparisonBarList
 import com.example.ui.components.DarkerCard
+import com.example.ui.components.InteractiveWorkloadBarChart
 import com.example.ui.components.NepaliEmptyState
 import com.example.ui.components.PeriodPillBar
+import com.example.ui.components.StatusBadge
 import com.example.ui.components.TaskIconBadge
 import com.example.ui.theme.NvcTheme
 import kotlin.math.max
@@ -82,6 +90,18 @@ private data class TrendPoint(
   val minutes: Long,
 )
 
+private enum class ChiefComparisonTab(val label: String) {
+  DIVISIONS("महाशाखा"),
+  BRANCHES("शाखा"),
+  EMPLOYEES("प्रमुख / अधिकृत"),
+}
+
+private enum class DivChiefComparisonTab(val label: String) {
+  BRANCHES("शाखा अनुसार"),
+  BRANCH_CHIEFS("शाखा प्रमुख"),
+  OFFICERS("अधिकृत"),
+}
+
 @Composable
 fun DashboardScreen(
   roleCode: String,
@@ -91,16 +111,54 @@ fun DashboardScreen(
   onPeriodChange: (DashboardPeriod) -> Unit,
   onOpenDetail: (DetailModalType) -> Unit,
   onNavigateToDaily: () -> Unit,
+  callerProfile: UserProfile = UserProfile(roleCode = roleCode),
+  teamBundles: List<EmployeeWorkloadBundle> = emptyList(),
+  onNavigateToTeam: () -> Unit = {},
+  onNavigateToAnalytics: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
+  val isLeader = roleCode in listOf("b", "d", "c")
+  val scoped = remember(callerProfile, workEntries, statusLogs, teamBundles) {
+    WorkloadAnalytics.splitOwnAndSubordinates(
+      caller = callerProfile,
+      ownWorkEntries = workEntries,
+      ownStatusLogs = statusLogs,
+      allBundles = teamBundles,
+    )
+  }
+
+  // In-dashboard hierarchical drill-down state
+  var drillDivIdx by remember(roleCode) { mutableStateOf<Int?>(null) }
+  var drillBranchIdx by remember(roleCode) { mutableStateOf<Int?>(null) }
+  var drillEmployeeId by remember(roleCode) { mutableStateOf<String?>(null) }
+  var chiefTab by remember { mutableStateOf(ChiefComparisonTab.DIVISIONS) }
+  var divChiefTab by remember { mutableStateOf(DivChiefComparisonTab.BRANCHES) }
+
+  // Subordinates filtered by current drill-down level
+  val drillSubordinates = remember(scoped.subordinateBundles, drillDivIdx, drillBranchIdx, drillEmployeeId) {
+    scoped.subordinateBundles.filter { b ->
+      val divOk = drillDivIdx == null || b.profile.divisionIndex.toInt() == drillDivIdx
+      val brOk = drillBranchIdx == null || b.profile.branchIndex.toInt() == drillBranchIdx
+      val empOk = drillEmployeeId == null || b.profile.userId == drillEmployeeId
+      divOk && brOk && empOk
+    }
+  }
+
+  val activeWorkEntries = remember(roleCode, workEntries, drillSubordinates) {
+    if (isLeader) drillSubordinates.flatMap { it.workEntries } else workEntries
+  }
+  val activeStatusLogs = remember(roleCode, statusLogs, drillSubordinates) {
+    if (isLeader) drillSubordinates.flatMap { it.statusLogs } else statusLogs
+  }
+
   val nowMs = remember { NepaliUtils.todayMs() }
   val isYear = selectedPeriod == DashboardPeriod.YEAR
   val (yearKeys, yearStartMs) = remember(nowMs) { NepaliUtils.last12MonthsBS(nowMs) }
   val fromMs = if (isYear) yearStartMs else nowMs - max(0, selectedPeriod.days - 1) * NepaliUtils.DAY_MS
 
   // Filter work entries for period
-  val filteredWork = remember(workEntries, fromMs, nowMs) {
-    workEntries.filter {
+  val filteredWork = remember(activeWorkEntries, fromMs, nowMs) {
+    activeWorkEntries.filter {
       val ms = NepaliUtils.isoToUtcMs(it.day)
       ms in fromMs..nowMs
     }
@@ -124,17 +182,21 @@ fun DashboardScreen(
   val totalCount = remember(taskRows) { taskRows.sumOf { it.count } }
   val totalMinutes = remember(taskRows) { taskRows.sumOf { it.minutes } }
 
-  val periodAdded = remember(statusLogs, fromMs) {
-    statusLogs.filter { it.logType == "added" && it.dayMs >= fromMs }.sumOf { it.amount }
+  val periodAdded = remember(activeStatusLogs, fromMs) {
+    activeStatusLogs.filter { it.logType == "added" && it.dayMs >= fromMs }.sumOf { it.amount }
   }
-  val periodDone = remember(statusLogs, fromMs) {
-    statusLogs.filter { it.logType == "resolved" && it.dayMs >= fromMs }.sumOf { it.amount }
+  val periodDone = remember(activeStatusLogs, fromMs) {
+    activeStatusLogs.filter { it.logType == "resolved" && it.dayMs >= fromMs }.sumOf { it.amount }
   }
 
-  val allTimeTotal = remember(statusLogs) { statusLogs.filter { it.logType == "added" }.sumOf { it.amount } }
-  val allTimeDone = remember(statusLogs) { statusLogs.filter { it.logType == "resolved" }.sumOf { it.amount } }
+  val allTimeTotal = remember(activeStatusLogs) { activeStatusLogs.filter { it.logType == "added" }.sumOf { it.amount } }
+  val allTimeDone = remember(activeStatusLogs) { activeStatusLogs.filter { it.logType == "resolved" }.sumOf { it.amount } }
   val allTimeActive = (allTimeTotal - allTimeDone).coerceAtLeast(0L)
   val completionPct = if (allTimeTotal > 0L) ((allTimeDone.toDouble() / allTimeTotal.toDouble()) * 100.0).roundToInt() else 0
+
+  val chartTrendPoints = remember(activeWorkEntries, selectedPeriod, nowMs) {
+    WorkloadAnalytics.buildTrendPoints(activeWorkEntries, selectedPeriod, nowMs)
+  }
 
   // Minutes grouped by YYYY-MM-DD
   val minutesByDay = remember(workEntries) {
@@ -204,6 +266,175 @@ fun DashboardScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+      // Role-Specific Executive Summary Card
+      val todayIso = remember { NepaliUtils.todayIso() }
+      val roleCounts = remember(drillSubordinates) { WorkloadAnalytics.countRoles(drillSubordinates) }
+      val ownPeriodWork = remember(workEntries, selectedPeriod, nowMs) {
+        WorkloadAnalytics.filterWorkEntries(workEntries, selectedPeriod, nowMs)
+      }
+      val ownPeriodCount = remember(ownPeriodWork) { ownPeriodWork.sumOf { it.count } }
+      val ownPeriodMinutes = remember(ownPeriodWork) { ownPeriodWork.sumOf { it.totalMinutes } }
+      val todayEntryCount = remember(activeWorkEntries, todayIso) {
+        activeWorkEntries.filter { it.day == todayIso }.sumOf { it.count }
+      }
+      val attentionCount = remember(drillSubordinates, todayIso) {
+        drillSubordinates.count { b -> b.workEntries.none { it.day == todayIso && (it.count > 0L || it.totalMinutes > 0L) } }
+      }
+
+      DarkerCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = NvcTheme.colors.tintIndigo,
+        borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+        contentPadding = PaddingValues(14.dp),
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = when (roleCode) {
+                "c" -> "केन्द्र प्रमुख • संस्थागत कार्यबोझ"
+                "d" -> "महाशाखा प्रमुख • महाशाखा कार्यबोझ"
+                "b" -> "शाखा प्रमुख • शाखा कार्यबोझ"
+                else -> "आजको व्यक्तिगत सारांश"
+              },
+              style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+              text = when (roleCode) {
+                "c" -> "${NepaliUtils.np(roleCounts.divisionChiefs)} महाशाखा प्रमुख • ${NepaliUtils.np(roleCounts.branchChiefs)} शाखा प्रमुख • ${NepaliUtils.np(roleCounts.officers)} अधिकृत"
+                "d" -> "${NepaliUtils.np(NvcOrg.DIVISIONS.getOrNull(callerProfile.divisionIndex.toInt())?.branches?.size ?: 0)} शाखा • ${NepaliUtils.np(roleCounts.branchChiefs)} शाखा प्रमुख • ${NepaliUtils.np(roleCounts.officers)} अधिकृत"
+                "b" -> "${NepaliUtils.np(roleCounts.officers)} मातहत अधिकृत • आज ${NepaliUtils.np(todayEntryCount)} कार्य" +
+                  if (attentionCount > 0) " • ${NepaliUtils.np(attentionCount)} प्रविष्टि बाँकी" else ""
+                else -> "आज ${NepaliUtils.np(todayEntryCount)} सम्पादित कार्य"
+              },
+              style = MaterialTheme.typography.bodySmall,
+              color = NvcTheme.colors.textSecondary,
+            )
+          }
+          if (roleCode != "c") {
+            Button(
+              onClick = onNavigateToDaily,
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+              Icon(Icons.Rounded.AddTask, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("कार्य लेख्नुहोस्", style = MaterialTheme.typography.labelMedium)
+            }
+          } else {
+            StatusBadge(
+              text = "केन्द्रस्तरीय",
+              color = MaterialTheme.colorScheme.primary,
+              backgroundColor = NvcTheme.colors.cardSurface,
+            )
+          }
+        }
+      }
+
+      // Separate Own Workload Card for Division Chief (d) and Branch Chief (b)
+      if (roleCode in listOf("d", "b")) {
+        Spacer(modifier = Modifier.height(10.dp))
+        DarkerCard(
+          modifier = Modifier.fillMaxWidth(),
+          containerColor = NvcTheme.colors.tintTeal,
+          borderColor = NvcTheme.colors.accentTeal.copy(alpha = 0.30f),
+          contentPadding = PaddingValues(14.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "मेरो व्यक्तिगत कार्यबोझ (${selectedPeriod.label})",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
+              )
+              Text(
+                text = "मातहत कर्मचारीको तथ्याङ्कभन्दा अलग",
+                style = MaterialTheme.typography.labelSmall,
+                color = NvcTheme.colors.textSecondary,
+              )
+            }
+            Column(horizontalAlignment = Alignment.End) {
+              Text(
+                text = "${NepaliUtils.np(ownPeriodCount)} कार्य",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = NvcTheme.colors.accentTeal,
+              )
+              Text(
+                text = NepaliUtils.formatDuration(ownPeriodMinutes),
+                style = MaterialTheme.typography.labelMedium,
+                color = NvcTheme.colors.textSecondary,
+              )
+            }
+          }
+        }
+      }
+
+      // In-Dashboard Hierarchical Drill-Down Breadcrumb
+      if (isLeader && (drillDivIdx != null || drillBranchIdx != null || drillEmployeeId != null)) {
+        Spacer(modifier = Modifier.height(10.dp))
+        DarkerCard(
+          modifier = Modifier.fillMaxWidth(),
+          containerColor = NvcTheme.colors.cardSurface,
+          borderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = buildString {
+                append(
+                  when (roleCode) {
+                    "c" -> "संस्था"
+                    "d" -> "मेरो महाशाखा"
+                    else -> "मेरो शाखा"
+                  }
+                )
+                drillDivIdx?.let { d ->
+                  append(" › ")
+                  append(NvcOrg.DIVISIONS.getOrNull(d)?.name.orEmpty())
+                }
+                drillBranchIdx?.let { b ->
+                  val d = drillDivIdx ?: callerProfile.divisionIndex.toInt()
+                  append(" › ")
+                  append(NvcOrg.DIVISIONS.getOrNull(d)?.branches?.getOrNull(b).orEmpty())
+                }
+                drillEmployeeId?.let { uid ->
+                  val name = scoped.subordinateBundles.firstOrNull { it.profile.userId == uid }?.profile?.displayName.orEmpty()
+                  append(" › ")
+                  append(name)
+                }
+              },
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.TextButton(onClick = {
+              when {
+                drillEmployeeId != null -> drillEmployeeId = null
+                drillBranchIdx != null -> drillBranchIdx = null
+                else -> drillDivIdx = null
+              }
+            }) {
+              Text("पछाडि")
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(12.dp))
+
       // Period Filter Bar
       PeriodPillBar(
         items = DashboardPeriod.entries,
@@ -433,14 +664,210 @@ fun DashboardScreen(
           }
         }
 
+        Spacer(modifier = Modifier.height(12.dp))
+        InteractiveWorkloadBarChart(points = chartTrendPoints)
+      }
+
+      // Role-specific Hierarchical Comparison & Drill-Down (for Chief, Division Chief, Branch Chief)
+      if (isLeader) {
         Spacer(modifier = Modifier.height(14.dp))
-        TrendBarChart(
-          points = trendPoints,
-          isDense = selectedPeriod == DashboardPeriod.MONTH,
-          isYear = isYear,
-          selectedIndex = selectedBarIndex,
-          onSelect = { selectedBarIndex = if (selectedBarIndex == it) -1 else it },
-        )
+        DarkerCard(
+          modifier = Modifier.fillMaxWidth(),
+          containerColor = NvcTheme.colors.cardSurface,
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = when {
+                drillEmployeeId != null -> "व्यक्तिगत कार्य विवरण"
+                drillBranchIdx != null -> "शाखाका अधिकृतहरू"
+                drillDivIdx != null -> "महाशाखाका शाखाहरू"
+                roleCode == "c" -> "संस्थागत कार्यबोझ तुलना"
+                roleCode == "d" -> "महाशाखा कार्यबोझ तुलना"
+                else -> "मातहत अधिकृत कार्यबोझ"
+              },
+              style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+              color = MaterialTheme.colorScheme.onBackground,
+            )
+            androidx.compose.material3.TextButton(onClick = onNavigateToTeam) {
+              Text("पूर्ण सूची")
+            }
+          }
+
+          if (drillEmployeeId != null) {
+            val empWork = remember(filteredWork) { filteredWork.take(15) }
+            Spacer(modifier = Modifier.height(8.dp))
+            if (empWork.isEmpty()) {
+              Text(
+                text = "यस अवधिमा कुनै कार्य अभिलेख छैन।",
+                style = MaterialTheme.typography.bodySmall,
+                color = NvcTheme.colors.textSecondary,
+              )
+            } else {
+              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                empWork.forEach { entry ->
+                  Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = NvcTheme.colors.cardElevated,
+                    border = BorderStroke(1.dp, NvcTheme.colors.cardBorder),
+                  ) {
+                    Row(
+                      modifier = Modifier.fillMaxWidth().padding(12.dp),
+                      horizontalArrangement = Arrangement.SpaceBetween,
+                      verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                      Column(modifier = Modifier.weight(1f)) {
+                        Text(entry.taskName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold))
+                        Text(NepaliUtils.toBS(NepaliUtils.isoToUtcMs(entry.day)), style = MaterialTheme.typography.labelSmall, color = NvcTheme.colors.textMuted)
+                      }
+                      Text(
+                        text = "${NepaliUtils.np(entry.count)} • ${NepaliUtils.formatDuration(entry.totalMinutes)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                      )
+                    }
+                  }
+                }
+              }
+            }
+          } else if (drillBranchIdx != null) {
+            val officers = remember(drillSubordinates, selectedPeriod) {
+              WorkloadAnalytics.employeeComparisons(drillSubordinates, selectedPeriod, roleFilter = "o")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            ComparisonBarList(
+              items = officers,
+              accentColor = NvcTheme.colors.accentTeal,
+              emptyMessage = "यस शाखामा अधिकृत डेटा उपलब्ध छैन।",
+              onItemClick = { drillEmployeeId = it.id },
+            )
+          } else if (drillDivIdx != null) {
+            val activeDivIdx = drillDivIdx ?: 0
+            val branches = remember(drillSubordinates, activeDivIdx, selectedPeriod) {
+              WorkloadAnalytics.branchComparisons(drillSubordinates, activeDivIdx, selectedPeriod)
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            ComparisonBarList(
+              items = branches,
+              accentColor = MaterialTheme.colorScheme.secondary,
+              emptyMessage = "यस महाशाखामा शाखा डेटा उपलब्ध छैन।",
+              onItemClick = { drillBranchIdx = it.id.toIntOrNull() },
+            )
+          } else if (roleCode == "c") {
+            Spacer(modifier = Modifier.height(8.dp))
+            PeriodPillBar(
+              items = ChiefComparisonTab.entries,
+              selected = chiefTab,
+              label = { it.label },
+              onSelect = { chiefTab = it },
+              testTagPrefix = "chief_comp_tab",
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            when (chiefTab) {
+              ChiefComparisonTab.DIVISIONS -> {
+                val items = remember(scoped.subordinateBundles, selectedPeriod) {
+                  WorkloadAnalytics.divisionComparisons(scoped.subordinateBundles, selectedPeriod)
+                }
+                ComparisonBarList(
+                  items = items,
+                  accentColor = MaterialTheme.colorScheme.primary,
+                  emptyMessage = "महाशाखा डेटा उपलब्ध छैन।",
+                  onItemClick = { drillDivIdx = it.id.toIntOrNull() },
+                )
+              }
+              ChiefComparisonTab.BRANCHES -> {
+                val allBranchItems = remember(scoped.subordinateBundles, selectedPeriod) {
+                  NvcOrg.DIVISIONS.indices.flatMap { dIdx ->
+                    WorkloadAnalytics.branchComparisons(scoped.subordinateBundles, dIdx, selectedPeriod)
+                      .map { it.copy(id = "${dIdx}:${it.id}") }
+                  }.sortedByDescending { it.minutes }
+                }
+                ComparisonBarList(
+                  items = allBranchItems,
+                  accentColor = MaterialTheme.colorScheme.secondary,
+                  emptyMessage = "शाखा डेटा उपलब्ध छैन।",
+                  onItemClick = { item ->
+                    val parts = item.id.split(":")
+                    drillDivIdx = parts.getOrNull(0)?.toIntOrNull()
+                    drillBranchIdx = parts.getOrNull(1)?.toIntOrNull()
+                  },
+                )
+              }
+              ChiefComparisonTab.EMPLOYEES -> {
+                val empItems = remember(scoped.subordinateBundles, selectedPeriod) {
+                  WorkloadAnalytics.employeeComparisons(scoped.subordinateBundles, selectedPeriod)
+                }
+                ComparisonBarList(
+                  items = empItems,
+                  accentColor = NvcTheme.colors.accentTeal,
+                  emptyMessage = "कर्मचारी डेटा उपलब्ध छैन।",
+                  onItemClick = { drillEmployeeId = it.id },
+                )
+              }
+            }
+          } else if (roleCode == "d") {
+            Spacer(modifier = Modifier.height(8.dp))
+            PeriodPillBar(
+              items = DivChiefComparisonTab.entries,
+              selected = divChiefTab,
+              label = { it.label },
+              onSelect = { divChiefTab = it },
+              testTagPrefix = "div_comp_tab",
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            when (divChiefTab) {
+              DivChiefComparisonTab.BRANCHES -> {
+                val branches = remember(scoped.subordinateBundles, callerProfile.divisionIndex, selectedPeriod) {
+                  WorkloadAnalytics.branchComparisons(scoped.subordinateBundles, callerProfile.divisionIndex.toInt(), selectedPeriod)
+                }
+                ComparisonBarList(
+                  items = branches,
+                  accentColor = MaterialTheme.colorScheme.secondary,
+                  emptyMessage = "शाखा डेटा उपलब्ध छैन।",
+                  onItemClick = { drillBranchIdx = it.id.toIntOrNull() },
+                )
+              }
+              DivChiefComparisonTab.BRANCH_CHIEFS -> {
+                val bChiefs = remember(scoped.subordinateBundles, selectedPeriod) {
+                  WorkloadAnalytics.employeeComparisons(scoped.subordinateBundles, selectedPeriod, roleFilter = "b")
+                }
+                ComparisonBarList(
+                  items = bChiefs,
+                  accentColor = MaterialTheme.colorScheme.primary,
+                  emptyMessage = "शाखा प्रमुख डेटा उपलब्ध छैन।",
+                  onItemClick = { drillEmployeeId = it.id },
+                )
+              }
+              DivChiefComparisonTab.OFFICERS -> {
+                val officers = remember(scoped.subordinateBundles, selectedPeriod) {
+                  WorkloadAnalytics.employeeComparisons(scoped.subordinateBundles, selectedPeriod, roleFilter = "o")
+                }
+                ComparisonBarList(
+                  items = officers,
+                  accentColor = NvcTheme.colors.accentTeal,
+                  emptyMessage = "अधिकृत डेटा उपलब्ध छैन।",
+                  onItemClick = { drillEmployeeId = it.id },
+                )
+              }
+            }
+          } else {
+            // Branch Chief (b): Subordinate Officers Comparison
+            val officers = remember(scoped.subordinateBundles, selectedPeriod) {
+              WorkloadAnalytics.employeeComparisons(scoped.subordinateBundles, selectedPeriod, roleFilter = "o")
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            ComparisonBarList(
+              items = officers,
+              accentColor = NvcTheme.colors.accentTeal,
+              emptyMessage = "यस शाखामा मातहत अधिकृतको डेटा उपलब्ध छैन।",
+              onItemClick = { drillEmployeeId = it.id },
+            )
+          }
+        }
       }
 
       Spacer(modifier = Modifier.height(14.dp))

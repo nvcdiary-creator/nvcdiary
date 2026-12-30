@@ -80,7 +80,6 @@ import com.example.data.DashboardPeriod
 import com.example.data.DetailModalType
 import com.example.data.UserProfile
 import com.example.data.WorkEntry
-import com.example.ui.components.SyncBadge
 import com.example.ui.components.TaskIconBadge
 import com.example.ui.components.accentForeground
 import com.example.ui.components.rememberNepaliSpeechController
@@ -667,9 +666,11 @@ fun ProfileSettingsDialog(
   isSaving: Boolean,
   onSelectTheme: (AppThemeMode) -> Unit,
   onSaveProfile: (roleCode: String, divisionIndex: Int, branchIndex: Int, officerName: String) -> Unit,
+  onOpenSuperAdmin: (() -> Unit)? = null,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  val isSuperAdmin = remember(userEmail) { NvcOrg.isSuperAdmin(userEmail) }
   var selectedRoleCode by remember(profile) { mutableStateOf(profile.roleCode) }
   var selectedDivIdx by remember(profile) { mutableIntStateOf(profile.divisionIndex.toInt().coerceIn(0, NvcOrg.DIVISIONS.lastIndex)) }
   var selectedBranchIdx by remember(profile) {
@@ -734,36 +735,47 @@ fun ProfileSettingsDialog(
           }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
-        SyncBadge()
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Role
+        // Role (Editable only by Super Admin)
         Text("पद", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onBackground)
         Spacer(modifier = Modifier.height(4.dp))
-        ExposedDropdownMenuBox(expanded = roleMenuOpen, onExpandedChange = { roleMenuOpen = it }) {
-          OutlinedTextField(
-            value = NvcOrg.roleLabel(selectedRoleCode),
-            onValueChange = {},
-            readOnly = true,
-            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleMenuOpen) },
-            shape = RoundedCornerShape(12.dp),
-            colors = inputColors,
-            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-          )
-          ExposedDropdownMenu(expanded = roleMenuOpen, onDismissRequest = { roleMenuOpen = false }) {
-            NvcOrg.ROLES.forEach { role ->
-              DropdownMenuItem(
-                text = { Text(role.label) },
-                onClick = {
-                  selectedRoleCode = role.code
-                  nameError = null
-                  roleMenuOpen = false
-                },
-              )
+        if (isSuperAdmin) {
+          ExposedDropdownMenuBox(expanded = roleMenuOpen, onExpandedChange = { roleMenuOpen = it }) {
+            OutlinedTextField(
+              value = NvcOrg.roleLabel(selectedRoleCode),
+              onValueChange = {},
+              readOnly = true,
+              leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleMenuOpen) },
+              shape = RoundedCornerShape(12.dp),
+              colors = inputColors,
+              modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
+            )
+            ExposedDropdownMenu(expanded = roleMenuOpen, onDismissRequest = { roleMenuOpen = false }) {
+              NvcOrg.ROLES.forEach { role ->
+                DropdownMenuItem(
+                  text = { Text(role.label) },
+                  onClick = {
+                    selectedRoleCode = role.code
+                    nameError = null
+                    roleMenuOpen = false
+                  },
+                )
+              }
             }
           }
+        } else {
+          OutlinedTextField(
+            value = "${NvcOrg.roleLabel(selectedRoleCode)} (Super Admin द्वारा निर्धारित)",
+            onValueChange = {},
+            readOnly = true,
+            enabled = false,
+            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+            shape = RoundedCornerShape(12.dp),
+            colors = inputColors,
+            modifier = Modifier.fillMaxWidth(),
+          )
         }
 
         if (selectedRoleCode in listOf("o", "b", "d")) {
@@ -885,6 +897,22 @@ fun ProfileSettingsDialog(
               onClick = { onSelectTheme(mode) },
             )
             Text(mode.label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onBackground)
+          }
+        }
+
+        if (isSuperAdmin && onOpenSuperAdmin != null) {
+          Spacer(modifier = Modifier.height(10.dp))
+          OutlinedButton(
+            onClick = {
+              onDismiss()
+              onOpenSuperAdmin()
+            },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("open_super_admin_button"),
+          ) {
+            Icon(Icons.Rounded.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("प्रयोगकर्ता र भूमिका व्यवस्थापन (Super Admin)")
           }
         }
 

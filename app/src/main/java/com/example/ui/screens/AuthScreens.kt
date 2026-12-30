@@ -26,7 +26,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -72,7 +71,6 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.core.NvcOrg
 import com.example.ui.components.DarkerCard
-import com.example.ui.components.SyncBadge
 import com.example.ui.theme.NvcTheme
 
 @Composable
@@ -176,42 +174,13 @@ fun GoogleAuthScreen(
           )
           Spacer(modifier = Modifier.height(6.dp))
           Text(
-            text = "दैनिक कार्य डायरी, उजुरी स्थिति ट्र्याकिङ र कार्यभार विश्लेषण",
+            text = "दैनिक कार्य डायरी र कार्यबोझ विश्लेषण",
             style = MaterialTheme.typography.bodyMedium,
             color = NvcTheme.colors.textSecondary,
             textAlign = TextAlign.Center,
           )
 
-          Spacer(modifier = Modifier.height(16.dp))
-          SyncBadge()
-
           Spacer(modifier = Modifier.height(28.dp))
-          Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(14.dp),
-            color = NvcTheme.colors.inputSurface,
-            border = BorderStroke(1.dp, NvcTheme.colors.cardBorder),
-          ) {
-            Row(
-              modifier = Modifier.padding(14.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.CloudDone,
-                contentDescription = null,
-                tint = NvcTheme.colors.accentTeal,
-                modifier = Modifier.size(22.dp),
-              )
-              Text(
-                text = "तपाईंको सबै प्रविष्टि Firebase मा सुरक्षित र सिंक राख्न Google खाताबाट प्रवेश गर्नुहोस्।",
-                style = MaterialTheme.typography.bodySmall,
-                color = NvcTheme.colors.textSecondary,
-              )
-            }
-          }
-
-          Spacer(modifier = Modifier.height(22.dp))
           Button(
             onClick = {
               isLoading = true
@@ -305,7 +274,10 @@ fun RoleSetupScreen(
   onSubmit: (roleCode: String, divisionIndex: Int, branchIndex: Int, officerName: String) -> Unit,
   onSignOut: () -> Unit,
 ) {
-  var selectedRoleCode by remember { mutableStateOf(initialRoleCode) }
+  val isSuperAdmin = remember(userEmail) { NvcOrg.isSuperAdmin(userEmail) }
+  var selectedRoleCode by remember(isSuperAdmin, initialRoleCode) {
+    mutableStateOf(if (isSuperAdmin) initialRoleCode else "o")
+  }
   var selectedDivIdx by remember { mutableIntStateOf(initialDivisionIndex.coerceIn(0, NvcOrg.DIVISIONS.lastIndex)) }
   var selectedBranchIdx by remember {
     mutableIntStateOf(initialBranchIndex.coerceIn(0, NvcOrg.DIVISIONS[selectedDivIdx].branches.lastIndex))
@@ -414,47 +386,64 @@ fun RoleSetupScreen(
 
           Spacer(modifier = Modifier.height(22.dp))
 
-          // Role Dropdown (पद)
+          // Role Dropdown (पद) — Editable only by Super Admin; default Officer (अधिकृत) for others
           Text(
             text = "पद",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onBackground,
             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
           )
-          ExposedDropdownMenuBox(
-            expanded = roleMenuOpen,
-            onExpandedChange = { roleMenuOpen = it },
-          ) {
+          if (isSuperAdmin) {
+            ExposedDropdownMenuBox(
+              expanded = roleMenuOpen,
+              onExpandedChange = { roleMenuOpen = it },
+            ) {
+              OutlinedTextField(
+                value = NvcOrg.roleLabel(selectedRoleCode),
+                onValueChange = {},
+                readOnly = true,
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleMenuOpen) },
+                leadingIcon = {
+                  Icon(Icons.Rounded.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                },
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors,
+                modifier = Modifier
+                  .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                  .fillMaxWidth()
+                  .testTag("role_dropdown"),
+              )
+              ExposedDropdownMenu(
+                expanded = roleMenuOpen,
+                onDismissRequest = { roleMenuOpen = false },
+              ) {
+                NvcOrg.ROLES.forEach { role ->
+                  DropdownMenuItem(
+                    text = { Text(role.label, style = MaterialTheme.typography.bodyLarge) },
+                    onClick = {
+                      selectedRoleCode = role.code
+                      nameError = null
+                      roleMenuOpen = false
+                    },
+                  )
+                }
+              }
+            }
+          } else {
             OutlinedTextField(
-              value = NvcOrg.roleLabel(selectedRoleCode),
+              value = "${NvcOrg.roleLabel(selectedRoleCode)} (प्रणालीगत पूर्वनिर्धारित)",
               onValueChange = {},
               readOnly = true,
-              trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = roleMenuOpen) },
+              enabled = false,
               leadingIcon = {
                 Icon(Icons.Rounded.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
               },
               shape = RoundedCornerShape(14.dp),
               colors = fieldColors,
               modifier = Modifier
-                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                 .fillMaxWidth()
-                .testTag("role_dropdown"),
+                .testTag("role_readonly"),
             )
-            ExposedDropdownMenu(
-              expanded = roleMenuOpen,
-              onDismissRequest = { roleMenuOpen = false },
-            ) {
-              NvcOrg.ROLES.forEach { role ->
-                DropdownMenuItem(
-                  text = { Text(role.label, style = MaterialTheme.typography.bodyLarge) },
-                  onClick = {
-                    selectedRoleCode = role.code
-                    nameError = null
-                    roleMenuOpen = false
-                  },
-                )
-              }
-            }
           }
 
           // Division Dropdown (महाशाखा)

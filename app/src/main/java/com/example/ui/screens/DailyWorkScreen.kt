@@ -50,6 +50,7 @@ import com.example.core.TaskDefinition
 import com.example.core.TaskModalType
 import com.example.data.WorkEntry
 import com.example.ui.components.DarkerCard
+import com.example.ui.components.PeriodPillBar
 import com.example.ui.components.TaskIconBadge
 import com.example.ui.components.accentCardSurface
 import com.example.ui.components.accentForeground
@@ -59,6 +60,8 @@ import com.example.ui.theme.NvcTheme
 fun DailyWorkScreen(
   isInquiryOpen: Boolean,
   workEntries: List<WorkEntry>,
+  selectedDateIso: String = NepaliUtils.todayIso(),
+  onSelectDateIso: (String) -> Unit = {},
   onOpenInquiry: (Boolean) -> Unit,
   onSelectTask: (TaskDefinition) -> Unit,
   onDeleteEntry: (WorkEntry) -> Unit,
@@ -68,9 +71,8 @@ fun DailyWorkScreen(
     onOpenInquiry(false)
   }
 
-  val todayIso = remember { NepaliUtils.todayIso() }
-  val todayMap = remember(workEntries, todayIso) {
-    workEntries.filter { it.day == todayIso }.associateBy { it.taskKey }
+  val todayMap = remember(workEntries, selectedDateIso) {
+    workEntries.filter { it.day == selectedDateIso }.associateBy { it.taskKey }
   }
   val inquiryTodaySummary = remember(todayMap) {
     val keys = NvcOrg.INQUIRY_TASKS.map { it.key }.toSet()
@@ -91,10 +93,11 @@ fun DailyWorkScreen(
       )
     } else {
       MainDailyGridScreen(
-        todayIso = todayIso,
+        todayIso = selectedDateIso,
         todayMap = todayMap,
         inquiryTodaySummary = inquiryTodaySummary,
         workEntries = workEntries,
+        onSelectDateIso = onSelectDateIso,
         onOpenInquiry = { onOpenInquiry(true) },
         onSelectTask = onSelectTask,
         onDeleteEntry = onDeleteEntry,
@@ -109,10 +112,20 @@ private fun MainDailyGridScreen(
   todayMap: Map<String, WorkEntry>,
   inquiryTodaySummary: Pair<Long, Long>,
   workEntries: List<WorkEntry>,
+  onSelectDateIso: (String) -> Unit,
   onOpenInquiry: () -> Unit,
   onSelectTask: (TaskDefinition) -> Unit,
   onDeleteEntry: (WorkEntry) -> Unit,
 ) {
+  val nowMs = remember { NepaliUtils.todayMs() }
+  val dateChoices = remember(nowMs) {
+    listOf(
+      "आज" to NepaliUtils.utcMsToIso(nowMs),
+      "हिजो" to NepaliUtils.utcMsToIso(nowMs - NepaliUtils.DAY_MS),
+      "अस्ति" to NepaliUtils.utcMsToIso(nowMs - 2 * NepaliUtils.DAY_MS),
+    )
+  }
+  val selectedChoice = dateChoices.firstOrNull { it.second == todayIso } ?: dateChoices.first()
   var searchQuery by remember { mutableStateOf("") }
   val filteredTasks = remember(searchQuery) {
     val q = searchQuery.trim()
@@ -131,6 +144,16 @@ private fun MainDailyGridScreen(
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Column(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth()) {
+      // Quick Date Selector (One-Minute Diary Entry)
+      PeriodPillBar(
+        items = dateChoices,
+        selected = selectedChoice,
+        label = { it.first },
+        onSelect = { onSelectDateIso(it.second) },
+        testTagPrefix = "diary_date",
+      )
+      Spacer(modifier = Modifier.height(10.dp))
+
       // Today overview strip
       val totalTodayCount = todayEntries.sumOf { it.count }
       val totalTodayMinutes = todayEntries.sumOf { it.totalMinutes }

@@ -26,14 +26,22 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.EditCalendar
 import androidx.compose.material.icons.outlined.FactCheck
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.EditCalendar
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -78,6 +86,7 @@ import com.example.data.UserProfile
 import com.example.ui.NvcViewModel
 import com.example.ui.components.NepaliEmptyState
 import com.example.ui.components.NvcTopHeader
+import com.example.ui.screens.AnalyticsScreen
 import com.example.ui.screens.ComplaintsScreen
 import com.example.ui.screens.CountEntryDialog
 import com.example.ui.screens.DailyWorkScreen
@@ -87,6 +96,8 @@ import com.example.ui.screens.GoogleAuthScreen
 import com.example.ui.screens.MultiRowVoiceDialog
 import com.example.ui.screens.ProfileSettingsDialog
 import com.example.ui.screens.RoleSetupScreen
+import com.example.ui.screens.SuperAdminModal
+import com.example.ui.screens.TeamScreen
 import com.example.ui.theme.NvcDiaryTheme
 import com.example.ui.theme.NvcTheme
 import com.google.firebase.Firebase
@@ -171,12 +182,21 @@ private fun AuthenticatedAppShell(
   val statusLogsState by viewModel.statusLogsState.collectAsStateWithLifecycle()
 
   val currentTab by viewModel.currentTab.collectAsStateWithLifecycle()
+  val selectedDiaryDateIso by viewModel.selectedDiaryDateIso.collectAsStateWithLifecycle()
   val isInquiryOpen by viewModel.isInquiryOpen.collectAsStateWithLifecycle()
   val dashboardPeriod by viewModel.dashboardPeriod.collectAsStateWithLifecycle()
   val complaintPeriod by viewModel.complaintPeriod.collectAsStateWithLifecycle()
   val activeTaskModal by viewModel.activeTaskModal.collectAsStateWithLifecycle()
   val detailModalType by viewModel.detailModalType.collectAsStateWithLifecycle()
   val showProfileDialog by viewModel.showProfileDialog.collectAsStateWithLifecycle()
+  val showAdminSheet by viewModel.showAdminSheet.collectAsStateWithLifecycle()
+  val teamBundlesState by viewModel.teamBundlesState.collectAsStateWithLifecycle()
+  val isRefreshingTeam by viewModel.isRefreshingTeam.collectAsStateWithLifecycle()
+  val divisionFilter by viewModel.selectedDivisionFilter.collectAsStateWithLifecycle()
+  val branchFilter by viewModel.selectedBranchFilter.collectAsStateWithLifecycle()
+  val employeeFilter by viewModel.selectedEmployeeId.collectAsStateWithLifecycle()
+  val adminUsers by viewModel.adminUsersState.collectAsStateWithLifecycle()
+  val roleAuditLogs by viewModel.roleAuditLogsState.collectAsStateWithLifecycle()
   val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
   val complaintMessage by viewModel.complaintMessage.collectAsStateWithLifecycle()
   val snackbarMessage by viewModel.snackbarMessage.collectAsStateWithLifecycle()
@@ -256,17 +276,43 @@ private fun AuthenticatedAppShell(
 
       LaunchedEffect(profile.roleCode) {
         viewModel.applyDefaultTabForRole(profile.roleCode)
+        if (profile.roleCode != "o" || NvcOrg.isSuperAdmin(userEmail)) {
+          viewModel.refreshTeamBundles(profile, showSpinner = false)
+        }
       }
 
       val workEntries = (workEntriesState as? UiState.Success)?.data.orEmpty()
       val statusLogs = (statusLogsState as? UiState.Success)?.data.orEmpty()
+      val teamBundles = (teamBundlesState as? UiState.Success)?.data.orEmpty()
       val isCenterChief = profile.roleCode == "c"
-      val visibleTabs = remember(isCenterChief) {
-        if (isCenterChief) listOf(DiaryTab.DASHBOARD, DiaryTab.COMPLAINTS)
-        else listOf(DiaryTab.DASHBOARD, DiaryTab.DAILY, DiaryTab.COMPLAINTS)
+      val isSuperAdmin = remember(userEmail) { NvcOrg.isSuperAdmin(userEmail) }
+      val visibleTabs = remember(profile.roleCode) {
+        when (profile.roleCode) {
+          "c" -> listOf(DiaryTab.DASHBOARD, DiaryTab.TEAM, DiaryTab.COMPLAINTS, DiaryTab.ANALYTICS)
+          "d", "b" -> listOf(DiaryTab.DASHBOARD, DiaryTab.DAILY, DiaryTab.TEAM, DiaryTab.COMPLAINTS, DiaryTab.ANALYTICS)
+          else -> listOf(DiaryTab.DASHBOARD, DiaryTab.DAILY, DiaryTab.COMPLAINTS, DiaryTab.ANALYTICS, DiaryTab.PROFILE)
+        }
       }
       val safeTab = if (currentTab in visibleTabs) currentTab else visibleTabs.first()
       val todayBs = remember { NepaliUtils.toBS(NepaliUtils.todayMs()) }
+
+      fun tabLabel(tab: DiaryTab): String = when {
+        tab == DiaryTab.TEAM && profile.roleCode == "c" -> "निकाय"
+        tab == DiaryTab.TEAM && profile.roleCode == "d" -> "शाखा"
+        tab == DiaryTab.TEAM -> "कर्मचारी"
+        tab == DiaryTab.DAILY && profile.roleCode == "o" -> "मेरो डायरी"
+        tab == DiaryTab.COMPLAINTS && profile.roleCode == "o" -> "मेरो उजुरी"
+        else -> tab.label
+      }
+
+      fun tabIcon(tab: DiaryTab, selected: Boolean) = when (tab) {
+        DiaryTab.DASHBOARD -> if (selected) Icons.Rounded.Dashboard else Icons.Outlined.Dashboard
+        DiaryTab.DAILY -> if (selected) Icons.Rounded.EditCalendar else Icons.Outlined.EditCalendar
+        DiaryTab.COMPLAINTS -> if (selected) Icons.Rounded.FactCheck else Icons.Outlined.FactCheck
+        DiaryTab.ANALYTICS -> if (selected) Icons.Rounded.Analytics else Icons.Outlined.Analytics
+        DiaryTab.TEAM -> if (selected) Icons.Rounded.Groups else Icons.Outlined.Groups
+        DiaryTab.PROFILE -> if (selected) Icons.Rounded.Person else Icons.Outlined.Person
+      }
 
       BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
@@ -275,28 +321,44 @@ private fun AuthenticatedAppShell(
           containerColor = MaterialTheme.colorScheme.background,
           snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
           contentWindowInsets = WindowInsets(0, 0, 0, 0),
+          floatingActionButton = {
+            if (!isCenterChief && safeTab == DiaryTab.DASHBOARD) {
+              ExtendedFloatingActionButton(
+                onClick = { viewModel.selectTab(DiaryTab.DAILY) },
+                icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                text = { Text("कार्य लेख्नुहोस्", style = MaterialTheme.typography.labelLarge) },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.testTag("fab_quick_diary"),
+              )
+            }
+          },
           bottomBar = {
             if (!useRail) {
               NavigationBar(
                 containerColor = NvcTheme.colors.navBarSurface,
-                tonalElevation = 0.dp,
+                tonalElevation = 2.dp,
                 windowInsets = WindowInsets.navigationBars,
               ) {
                 visibleTabs.forEach { tab ->
                   val selected = tab == safeTab
-                  val icon = when (tab) {
-                    DiaryTab.DASHBOARD -> if (selected) Icons.Rounded.Dashboard else Icons.Outlined.Dashboard
-                    DiaryTab.DAILY -> if (selected) Icons.Rounded.EditCalendar else Icons.Outlined.EditCalendar
-                    DiaryTab.COMPLAINTS -> if (selected) Icons.Rounded.FactCheck else Icons.Outlined.FactCheck
-                  }
+                  val label = tabLabel(tab)
+                  val icon = tabIcon(tab, selected)
                   NavigationBarItem(
                     selected = selected,
-                    onClick = { viewModel.selectTab(tab) },
-                    icon = { Icon(icon, contentDescription = tab.label) },
+                    onClick = {
+                      if (tab == DiaryTab.PROFILE) {
+                        viewModel.setShowProfileDialog(true)
+                      } else {
+                        viewModel.selectTab(tab)
+                      }
+                    },
+                    icon = { Icon(icon, contentDescription = label) },
                     label = {
                       Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelMedium.copy(
+                        text = label,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.labelSmall.copy(
                           fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                         ),
                       )
@@ -329,16 +391,19 @@ private fun AuthenticatedAppShell(
                 Spacer(modifier = Modifier.height(16.dp))
                 visibleTabs.forEach { tab ->
                   val selected = tab == safeTab
-                  val icon = when (tab) {
-                    DiaryTab.DASHBOARD -> if (selected) Icons.Rounded.Dashboard else Icons.Outlined.Dashboard
-                    DiaryTab.DAILY -> if (selected) Icons.Rounded.EditCalendar else Icons.Outlined.EditCalendar
-                    DiaryTab.COMPLAINTS -> if (selected) Icons.Rounded.FactCheck else Icons.Outlined.FactCheck
-                  }
+                  val label = tabLabel(tab)
+                  val icon = tabIcon(tab, selected)
                   NavigationRailItem(
                     selected = selected,
-                    onClick = { viewModel.selectTab(tab) },
-                    icon = { Icon(icon, contentDescription = tab.label) },
-                    label = { Text(tab.label) },
+                    onClick = {
+                      if (tab == DiaryTab.PROFILE) {
+                        viewModel.setShowProfileDialog(true)
+                      } else {
+                        viewModel.selectTab(tab)
+                      }
+                    },
+                    icon = { Icon(icon, contentDescription = label) },
+                    label = { Text(label) },
                     colors = NavigationRailItemDefaults.colors(
                       selectedIconColor = MaterialTheme.colorScheme.primary,
                       selectedTextColor = MaterialTheme.colorScheme.primary,
@@ -372,28 +437,75 @@ private fun AuthenticatedAppShell(
                     onPeriodChange = viewModel::setDashboardPeriod,
                     onOpenDetail = viewModel::openDetailModal,
                     onNavigateToDaily = { viewModel.selectTab(DiaryTab.DAILY) },
+                    callerProfile = profile,
+                    teamBundles = teamBundles,
+                    onNavigateToTeam = { viewModel.selectTab(DiaryTab.TEAM) },
+                    onNavigateToAnalytics = { viewModel.selectTab(DiaryTab.ANALYTICS) },
                   )
 
                   DiaryTab.DAILY -> DailyWorkScreen(
                     isInquiryOpen = isInquiryOpen,
                     workEntries = workEntries,
+                    selectedDateIso = selectedDiaryDateIso,
+                    onSelectDateIso = viewModel::setDiaryDateIso,
                     onOpenInquiry = viewModel::openInquirySubscreen,
                     onSelectTask = viewModel::openTaskModal,
                     onDeleteEntry = viewModel::deleteWorkEntry,
                   )
 
-                  DiaryTab.COMPLAINTS -> ComplaintsScreen(
-                    readOnly = isCenterChief,
-                    statusLogs = statusLogs,
-                    selectedPeriod = complaintPeriod,
-                    statusMessage = complaintMessage,
-                    isSaving = isSaving,
-                    onPeriodChange = viewModel::setComplaintPeriod,
-                    onAddLog = { type, amount, clearFn ->
-                      viewModel.addComplaintLog(type, amount, statusLogs, clearFn)
-                    },
-                    onUndoLast = { viewModel.undoLastComplaintLog(statusLogs) },
+                  DiaryTab.COMPLAINTS -> {
+                    val scopedLogs = if (isCenterChief && teamBundles.isNotEmpty()) {
+                      teamBundles.flatMap { it.statusLogs }
+                    } else {
+                      statusLogs
+                    }
+                    ComplaintsScreen(
+                      readOnly = isCenterChief,
+                      statusLogs = scopedLogs,
+                      selectedPeriod = complaintPeriod,
+                      statusMessage = complaintMessage,
+                      isSaving = isSaving,
+                      onPeriodChange = viewModel::setComplaintPeriod,
+                      onAddLog = { type, amount, clearFn ->
+                        viewModel.addComplaintLog(type, amount, statusLogs, clearFn)
+                      },
+                      onUndoLast = { viewModel.undoLastComplaintLog(statusLogs) },
+                    )
+                  }
+
+                  DiaryTab.ANALYTICS -> AnalyticsScreen(
+                    callerProfile = profile,
+                    ownWorkEntries = workEntries,
+                    ownStatusLogs = statusLogs,
+                    teamBundles = teamBundles,
+                    selectedPeriod = dashboardPeriod,
+                    divisionFilter = divisionFilter,
+                    branchFilter = branchFilter,
+                    employeeFilter = employeeFilter,
+                    isRefreshingTeam = isRefreshingTeam,
+                    onPeriodChange = viewModel::setDashboardPeriod,
+                    onDivisionFilter = viewModel::setDivisionFilter,
+                    onBranchFilter = viewModel::setBranchFilter,
+                    onEmployeeFilter = viewModel::setEmployeeFilter,
+                    onRefreshTeam = { viewModel.refreshTeamBundles(profile) },
                   )
+
+                  DiaryTab.TEAM -> TeamScreen(
+                    callerProfile = profile,
+                    teamBundles = teamBundles,
+                    selectedPeriod = dashboardPeriod,
+                    divisionFilter = divisionFilter,
+                    branchFilter = branchFilter,
+                    employeeFilter = employeeFilter,
+                    isRefreshing = isRefreshingTeam,
+                    onPeriodChange = viewModel::setDashboardPeriod,
+                    onDivisionFilter = viewModel::setDivisionFilter,
+                    onBranchFilter = viewModel::setBranchFilter,
+                    onEmployeeFilter = viewModel::setEmployeeFilter,
+                    onRefresh = { viewModel.refreshTeamBundles(profile) },
+                  )
+
+                  DiaryTab.PROFILE -> Unit
                 }
               }
             }
@@ -402,10 +514,9 @@ private fun AuthenticatedAppShell(
       }
 
       // Active Task Modals (Count-based or Multi-row Voice Input)
-      val todayIso = remember { NepaliUtils.todayIso() }
       activeTaskModal?.let { task ->
-        val existingEntry = remember(workEntries, todayIso, task.key) {
-          workEntries.firstOrNull { it.day == todayIso && it.taskKey == task.key }
+        val existingEntry = remember(workEntries, selectedDiaryDateIso, task.key) {
+          workEntries.firstOrNull { it.day == selectedDiaryDateIso && it.taskKey == task.key }
         }
         when (task.modalType) {
           TaskModalType.COUNT_AND_TIME -> CountEntryDialog(
@@ -422,7 +533,7 @@ private fun AuthenticatedAppShell(
                 details = emptyList(),
                 roleScope = profile.roleCode,
                 existingEntry = existingEntry,
-                targetDay = todayIso,
+                targetDay = selectedDiaryDateIso,
               )
             },
           )
@@ -441,7 +552,7 @@ private fun AuthenticatedAppShell(
                 details = details,
                 roleScope = profile.roleCode,
                 existingEntry = existingEntry,
-                targetDay = todayIso,
+                targetDay = selectedDiaryDateIso,
               )
             },
           )
@@ -452,10 +563,15 @@ private fun AuthenticatedAppShell(
 
       // Dashboard KPI Detail Dialog
       detailModalType?.let { type ->
+        val scopedDetailEntries = if (profile.roleCode != "o" && teamBundles.isNotEmpty()) {
+          teamBundles.flatMap { it.workEntries }
+        } else {
+          workEntries
+        }
         DashboardDetailDialog(
           detailType = type,
           period = dashboardPeriod,
-          workEntries = workEntries,
+          workEntries = scopedDetailEntries,
           onDismiss = viewModel::closeDetailModal,
         )
       }
@@ -477,8 +593,31 @@ private fun AuthenticatedAppShell(
               existingProfile = profile,
             )
           },
+          onOpenSuperAdmin = if (isSuperAdmin) {
+            { viewModel.setShowAdminSheet(true) }
+          } else null,
           onSignOut = handleSignOut,
           onDismiss = { viewModel.setShowProfileDialog(false) },
+        )
+      }
+
+      // Super Admin User & Role Management Modal
+      if (showAdminSheet && isSuperAdmin) {
+        SuperAdminModal(
+          users = adminUsers,
+          auditLogs = roleAuditLogs,
+          isSaving = isSaving,
+          onUpdateUserRole = { target, newRole, newDiv, newBranch, active ->
+            viewModel.updateUserRoleByAdmin(
+              targetProfile = target,
+              newRoleCode = newRole,
+              newDivisionIndex = newDiv,
+              newBranchIndex = newBranch,
+              accountActive = active,
+              callerProfile = profile,
+            )
+          },
+          onDismiss = { viewModel.setShowAdminSheet(false) },
         )
       }
     }

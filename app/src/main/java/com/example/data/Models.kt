@@ -16,9 +16,25 @@ data class UserProfile(
   val branchIndex: Long = 0L,
   val officerName: String = "",
   val displayName: String = "",
+  val email: String = "",
+  val accountActive: Boolean = true,
   val profileReady: Boolean = false,
   @ServerTimestamp val createdAt: Timestamp? = null,
   @ServerTimestamp val updatedAt: Timestamp? = null,
+)
+
+@Keep
+@IgnoreExtraProperties
+data class RoleAuditLog(
+  @DocumentId val id: String = "",
+  val adminUserId: String = "",
+  val adminEmail: String = "",
+  val targetUserId: String = "",
+  val targetEmail: String = "",
+  val targetDisplayName: String = "",
+  val previousRole: String = "o",
+  val newRole: String = "o",
+  @ServerTimestamp val createdAt: Timestamp? = null,
 )
 
 @Keep
@@ -62,6 +78,9 @@ enum class DiaryTab(val label: String) {
   DASHBOARD("ड्यासबोर्ड"),
   DAILY("दैनिक कार्य"),
   COMPLAINTS("उजुरी स्थिति"),
+  ANALYTICS("विश्लेषण"),
+  TEAM("कर्मचारी/निकाय"),
+  PROFILE("प्रोफाइल"),
 }
 
 enum class DashboardPeriod(val days: Int, val label: String) {
@@ -88,3 +107,9 @@ enum class AppThemeMode(val label: String) {
   LIGHT("उज्यालो (Light)"),
   DARK("अँध्यारो (Dark)"),
 }
+
+data class EmployeeWorkloadBundle(
+  val profile: UserProfile,
+  val workEntries: List<WorkEntry>,
+  val statusLogs: List<ComplaintStatusLog>,
+)
