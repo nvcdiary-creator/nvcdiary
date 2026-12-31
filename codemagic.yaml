@@ -24,6 +24,8 @@ workflows:
             -sdk iphoneos \
             -archivePath build/NvcDiary.xcarchive \
             CODE_SIGNING_ALLOWED=NO \
+            OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED=YES \
+            FRAMEWORK_SEARCH_PATHS="\$(inherited) $(pwd)/shared/build/bin/iosArm64/releaseFramework" \
             archive
       - name: Package Unsigned IPA
         script: |
