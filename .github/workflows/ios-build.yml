@@ -5,18 +5,22 @@ on:
 
 jobs:
   build-ios:
-    runs-on: macos-15
+    runs-on: macos-13
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
-          java-version: '17'
+          java-version: '21'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Build Shared KMP iOS Framework
         run: |
-          gradle :shared:linkReleaseFrameworkIosArm64
+          gradle :shared:linkReleaseFrameworkIosArm64 --no-daemon
 
       - name: Build Unsigned iOS Archive (.xcarchive)
         run: |
