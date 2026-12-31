@@ -7,14 +7,14 @@ workflows:
       java: 21
       xcode: latest
     scripts:
-      - name: Install Gradle 9.3.1 if needed
+      - name: Setup Gradle 9.3.1
         script: |
-          if ! command -v gradle >/dev/null 2>&1; then
-            brew install gradle
-          fi
+          curl -sSL https://services.gradle.org/distributions/gradle-9.3.1-bin.zip -o /tmp/gradle-9.3.1.zip
+          unzip -q -o /tmp/gradle-9.3.1.zip -d /tmp/gradle
+          /tmp/gradle/gradle-9.3.1/bin/gradle --version
       - name: Build Shared KMP iOS Framework
         script: |
-          gradle :shared:linkReleaseFrameworkIosArm64 --no-daemon
+          /tmp/gradle/gradle-9.3.1/bin/gradle :shared:linkReleaseFrameworkIosArm64 --no-daemon
       - name: Build Unsigned iOS Archive
         script: |
           xcodebuild \
