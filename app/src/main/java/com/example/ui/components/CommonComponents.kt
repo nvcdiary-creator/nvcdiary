@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
 import com.example.core.TaskAccent
 import com.example.ui.theme.NvcTheme
@@ -185,11 +190,64 @@ fun <T> PeriodPillBar(
 }
 
 @Composable
+fun UserProfileAvatar(
+  photoUrl: String?,
+  displayName: String,
+  modifier: Modifier = Modifier,
+  size: Dp = 36.dp,
+) {
+  var imageFailed by remember(photoUrl) { mutableStateOf(false) }
+  val initials = remember(displayName) {
+    displayName.trim()
+      .split(" ", ",")
+      .map { it.trim() }
+      .firstOrNull { it.isNotEmpty() }
+      ?.take(1)
+      .orEmpty()
+  }
+
+  Box(
+    modifier = modifier
+      .size(size)
+      .clip(CircleShape)
+      .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+      .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.30f), CircleShape),
+    contentAlignment = Alignment.Center,
+  ) {
+    if (!photoUrl.isNullOrBlank() && !imageFailed) {
+      AsyncImage(
+        model = photoUrl,
+        contentDescription = "प्रोफाइल फोटो",
+        contentScale = ContentScale.Crop,
+        onError = { imageFailed = true },
+        modifier = Modifier
+          .size(size)
+          .clip(CircleShape),
+      )
+    } else if (initials.isNotEmpty()) {
+      Text(
+        text = initials,
+        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+        color = MaterialTheme.colorScheme.primary,
+      )
+    } else {
+      Icon(
+        imageVector = Icons.Rounded.Person,
+        contentDescription = "प्रोफाइल",
+        tint = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.size(size * 0.55f),
+      )
+    }
+  }
+}
+
+@Composable
 fun NvcTopHeader(
   displayName: String,
   roleLabel: String,
   bsDateToday: String,
   onProfileClick: () -> Unit,
+  photoUrl: String? = null,
   modifier: Modifier = Modifier,
 ) {
   DarkerCard(
@@ -213,7 +271,7 @@ fun NvcTopHeader(
         contentScale = ContentScale.Crop,
         modifier = Modifier
           .size(40.dp)
-          .clip(RoundedCornerShape(10.dp))
+          .clip(RoundedCornerShape(5.dp))
           .background(Color.White),
       )
       Column(modifier = Modifier.weight(1f)) {
@@ -238,20 +296,11 @@ fun NvcTopHeader(
           )
         }
       }
-      Box(
-        modifier = Modifier
-          .size(34.dp)
-          .clip(CircleShape)
-          .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-        contentAlignment = Alignment.Center,
-      ) {
-        Icon(
-          imageVector = Icons.Rounded.Person,
-          contentDescription = "प्रोफाइल र सेटिङ्स",
-          tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(18.dp),
-        )
-      }
+      UserProfileAvatar(
+        photoUrl = photoUrl,
+        displayName = displayName,
+        size = 38.dp,
+      )
       Icon(
         imageVector = Icons.Rounded.KeyboardArrowDown,
         contentDescription = null,

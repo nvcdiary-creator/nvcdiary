@@ -347,11 +347,16 @@ class NvcRepository(
       }
 
       val usersQuery = when {
-        isSuperAdmin || role == "c" -> db.collection("users")
-        role == "d" -> db.collection("users").whereEqualTo("divisionIndex", callerProfile.divisionIndex)
+        isSuperAdmin -> db.collection("users")
+        role == "c" -> db.collection("users")
+          .whereIn("roleCode", listOf("d", "b", "o"))
+        role == "d" -> db.collection("users")
+          .whereEqualTo("divisionIndex", callerProfile.divisionIndex)
+          .whereIn("roleCode", listOf("b", "o"))
         role == "b" -> db.collection("users")
           .whereEqualTo("divisionIndex", callerProfile.divisionIndex)
           .whereEqualTo("branchIndex", callerProfile.branchIndex)
+          .whereEqualTo("roleCode", "o")
         else -> return Result.success(emptyList())
       }
 

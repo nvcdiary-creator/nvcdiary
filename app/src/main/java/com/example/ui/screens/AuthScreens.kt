@@ -143,7 +143,7 @@ fun GoogleAuthScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Surface(
-            shape = RoundedCornerShape(20.dp),
+            shape = RoundedCornerShape(10.dp),
             color = Color.White,
             shadowElevation = 3.dp,
             border = BorderStroke(1.dp, NvcTheme.colors.cardBorder),
@@ -349,7 +349,7 @@ fun RoleSetupScreen(
           horizontalAlignment = Alignment.CenterHorizontally,
         ) {
           Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = RoundedCornerShape(8.dp),
             color = Color.White,
             border = BorderStroke(1.dp, NvcTheme.colors.cardBorder),
           ) {
@@ -370,7 +370,7 @@ fun RoleSetupScreen(
             textAlign = TextAlign.Center,
           )
           Text(
-            text = "NVC Diary • पद र विवरण सेटअप",
+            text = "NVC Diary • विवरण सेटअप",
             style = MaterialTheme.typography.bodyMedium,
             color = NvcTheme.colors.textSecondary,
             textAlign = TextAlign.Center,
@@ -431,7 +431,7 @@ fun RoleSetupScreen(
             }
           } else {
             OutlinedTextField(
-              value = "${NvcOrg.roleLabel(selectedRoleCode)} (प्रणालीगत पूर्वनिर्धारित)",
+              value = "${NvcOrg.roleLabel(selectedRoleCode)} (पूर्वनिर्धारित)",
               onValueChange = {},
               readOnly = true,
               enabled = false,

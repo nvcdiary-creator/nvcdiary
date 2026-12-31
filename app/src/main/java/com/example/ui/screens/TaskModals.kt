@@ -81,6 +81,7 @@ import com.example.data.DetailModalType
 import com.example.data.UserProfile
 import com.example.data.WorkEntry
 import com.example.ui.components.TaskIconBadge
+import com.example.ui.components.UserProfileAvatar
 import com.example.ui.components.accentForeground
 import com.example.ui.components.rememberNepaliSpeechController
 import com.example.ui.theme.NvcTheme
@@ -669,6 +670,7 @@ fun ProfileSettingsDialog(
   onOpenSuperAdmin: (() -> Unit)? = null,
   onSignOut: () -> Unit,
   onDismiss: () -> Unit,
+  photoUrl: String? = null,
 ) {
   val isSuperAdmin = remember(userEmail) { NvcOrg.isSuperAdmin(userEmail) }
   var selectedRoleCode by remember(profile) { mutableStateOf(profile.roleCode) }
@@ -716,18 +718,29 @@ fun ProfileSettingsDialog(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = "प्रोफाइल र सेटिङ्स",
-              style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-              color = MaterialTheme.colorScheme.onBackground,
+          Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            UserProfileAvatar(
+              photoUrl = photoUrl,
+              displayName = profile.displayName,
+              size = 44.dp,
             )
-            if (userEmail.isNotBlank()) {
+            Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = userEmail,
-                style = MaterialTheme.typography.bodySmall,
-                color = NvcTheme.colors.textSecondary,
+                text = "प्रोफाइल र सेटिङ्स",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onBackground,
               )
+              if (userEmail.isNotBlank()) {
+                Text(
+                  text = userEmail,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = NvcTheme.colors.textSecondary,
+                )
+              }
             }
           }
           IconButton(onClick = onDismiss) {

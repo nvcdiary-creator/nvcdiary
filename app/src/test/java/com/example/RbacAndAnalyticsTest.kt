@@ -3,6 +3,7 @@ package com.example
 import com.example.core.NepaliUtils
 import com.example.core.NvcOrg
 import com.example.core.WorkloadAnalytics
+import com.example.data.ComplaintStatusLog
 import com.example.data.DashboardPeriod
 import com.example.data.EmployeeWorkloadBundle
 import com.example.data.UserProfile
@@ -100,5 +101,44 @@ class RbacAndAnalyticsTest {
     assertEquals("1", divComps.first().id)
     assertEquals(180L, divComps.first().minutes)
     assertEquals(5L, divComps.first().count)
+  }
+
+  @Test
+  fun scopedComplaintLogsEnforceRoleHierarchyAndNoDuplicates() {
+    val today = NepaliUtils.todayIso()
+    val ms = NepaliUtils.isoToUtcMs(today)
+    fun log(id: String, uid: String, amount: Long) = ComplaintStatusLog(
+      id = id, userId = uid, logType = "added", amount = amount, dayMs = ms, day = today, bsDate = today
+    )
+
+    val chief = EmployeeWorkloadBundle(profile("c1", "c", 0, 0), emptyList(), listOf(log("lc", "c1", 10)))
+    val div0 = EmployeeWorkloadBundle(profile("d0", "d", 0, 0), emptyList(), listOf(log("ld0", "d0", 4)))
+    val br00 = EmployeeWorkloadBundle(profile("b00", "b", 0, 0), emptyList(), listOf(log("lb00", "b00", 3)))
+    val off00 = EmployeeWorkloadBundle(profile("o00", "o", 0, 0), emptyList(), listOf(log("lo00", "o00", 2)))
+    val off10 = EmployeeWorkloadBundle(profile("o10", "o", 1, 0), emptyList(), listOf(log("lo10", "o10", 5)))
+    val all = listOf(chief, div0, br00, off00, off10)
+
+    // Officer sees only own
+    assertEquals(listOf("lo00"), WorkloadAnalytics.scopedComplaintLogs(off00.profile, off00.statusLogs, all).map { it.id })
+
+    // Branch Chief sees own + subordinate officer in own branch
+    assertEquals(setOf("lb00", "lo00"), WorkloadAnalytics.scopedComplaintLogs(br00.profile, br00.statusLogs, all).map { it.id }.toSet())
+
+    // Division Chief sees own + subordinate b & o in own division
+    assertEquals(setOf("ld0", "lb00", "lo00"), WorkloadAnalytics.scopedComplaintLogs(div0.profile, div0.statusLogs, all).map { it.id }.toSet())
+
+    // Centre Chief sees all subordinate d, b, o across org (not own)
+    assertEquals(setOf("ld0", "lb00", "lo00", "lo10"), WorkloadAnalytics.scopedComplaintLogs(chief.profile, chief.statusLogs, all).map { it.id }.toSet())
+
+    // Branch & Employee comparisons include real complaint stats
+    val brComps = WorkloadAnalytics.branchComparisons(listOf(br00, off00), 0, DashboardPeriod.TODAY)
+    val br0Item = brComps.first { it.id == "0" }
+    assertTrue(br0Item.showComplaintStats)
+    assertEquals(5L, br0Item.complaintAdded) // 3 (br00) + 2 (off00)
+    assertEquals(5L, br0Item.complaintActive)
+
+    val empComps = WorkloadAnalytics.employeeComparisons(listOf(off00), DashboardPeriod.TODAY, roleFilter = "o")
+    assertEquals(2L, empComps.first().complaintAdded)
+    assertEquals(2L, empComps.first().complaintActive)
   }
 }

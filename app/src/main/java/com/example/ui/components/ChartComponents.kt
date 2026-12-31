@@ -70,6 +70,10 @@ data class ComparisonItem(
   val count: Long,
   val minutes: Long,
   val badgeText: String? = null,
+  val complaintAdded: Long = 0L,
+  val complaintResolved: Long = 0L,
+  val complaintActive: Long = 0L,
+  val showComplaintStats: Boolean = false,
 )
 
 @Composable
@@ -481,6 +485,29 @@ fun ComparisonBarList(
             .height(6.dp)
             .clip(RoundedCornerShape(99.dp)),
         )
+        if (item.showComplaintStats) {
+          Spacer(modifier = Modifier.height(8.dp))
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            StatusBadge(
+              text = "थप: ${NepaliUtils.np(item.complaintAdded)}",
+              color = NvcTheme.colors.accentBlue,
+              backgroundColor = NvcTheme.colors.tintBlue,
+            )
+            StatusBadge(
+              text = "फर्छ्यौट: ${NepaliUtils.np(item.complaintResolved)}",
+              color = NvcTheme.colors.accentEmerald,
+              backgroundColor = NvcTheme.colors.tintEmerald,
+            )
+            StatusBadge(
+              text = "चालु: ${NepaliUtils.np(item.complaintActive)}",
+              color = NvcTheme.colors.accentAmber,
+              backgroundColor = NvcTheme.colors.tintAmber,
+            )
+          }
+        }
       }
     }
   }

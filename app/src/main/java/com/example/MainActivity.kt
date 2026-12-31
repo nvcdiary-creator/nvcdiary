@@ -146,6 +146,7 @@ private fun NvcRootApp(
       AuthenticatedAppShell(
         currentUserId = user.uid,
         userEmail = user.email.orEmpty(),
+        photoUrl = user.photoUrl?.toString(),
         themeMode = themeMode,
         onThemeModeChange = onThemeModeChange,
       )
@@ -157,6 +158,7 @@ private fun NvcRootApp(
 private fun AuthenticatedAppShell(
   currentUserId: String,
   userEmail: String,
+  photoUrl: String?,
   themeMode: AppThemeMode,
   onThemeModeChange: (AppThemeMode) -> Unit,
 ) {
@@ -274,7 +276,7 @@ private fun AuthenticatedAppShell(
         return
       }
 
-      LaunchedEffect(profile.roleCode) {
+      LaunchedEffect(profile.userId, profile.roleCode, profile.divisionIndex, profile.branchIndex) {
         viewModel.applyDefaultTabForRole(profile.roleCode)
         if (profile.roleCode != "o" || NvcOrg.isSuperAdmin(userEmail)) {
           viewModel.refreshTeamBundles(profile, showSpinner = false)
@@ -297,7 +299,7 @@ private fun AuthenticatedAppShell(
       val todayBs = remember { NepaliUtils.toBS(NepaliUtils.todayMs()) }
 
       fun tabLabel(tab: DiaryTab): String = when {
-        tab == DiaryTab.TEAM && profile.roleCode == "c" -> "निकाय"
+        tab == DiaryTab.TEAM && profile.roleCode == "c" -> "कर्मचारी"
         tab == DiaryTab.TEAM && profile.roleCode == "d" -> "शाखा"
         tab == DiaryTab.TEAM -> "कर्मचारी"
         tab == DiaryTab.DAILY && profile.roleCode == "o" -> "मेरो डायरी"
@@ -420,6 +422,7 @@ private fun AuthenticatedAppShell(
                 roleLabel = NvcOrg.roleLabel(profile.roleCode),
                 bsDateToday = todayBs,
                 onProfileClick = { viewModel.setShowProfileDialog(true) },
+                photoUrl = photoUrl,
                 modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 2.dp),
               )
 
@@ -454,10 +457,21 @@ private fun AuthenticatedAppShell(
                   )
 
                   DiaryTab.COMPLAINTS -> {
-                    val scopedLogs = if (isCenterChief && teamBundles.isNotEmpty()) {
-                      teamBundles.flatMap { it.statusLogs }
-                    } else {
-                      statusLogs
+                    val scopedSubordinates = remember(profile, teamBundles) {
+                      com.example.core.WorkloadAnalytics.filterBundlesByScope(
+                        caller = profile,
+                        bundles = teamBundles,
+                        divisionFilter = null,
+                        branchFilter = null,
+                        employeeId = null,
+                      )
+                    }
+                    val scopedLogs = remember(profile, statusLogs, scopedSubordinates) {
+                      com.example.core.WorkloadAnalytics.scopedComplaintLogs(
+                        caller = profile,
+                        ownLogs = statusLogs,
+                        allBundles = scopedSubordinates,
+                      )
                     }
                     ComplaintsScreen(
                       readOnly = isCenterChief,
@@ -470,6 +484,8 @@ private fun AuthenticatedAppShell(
                         viewModel.addComplaintLog(type, amount, statusLogs, clearFn)
                       },
                       onUndoLast = { viewModel.undoLastComplaintLog(statusLogs) },
+                      ownStatusLogsCount = statusLogs.size,
+                      subordinateBundles = if (profile.roleCode == "o") emptyList() else scopedSubordinates,
                     )
                   }
 
@@ -598,6 +614,7 @@ private fun AuthenticatedAppShell(
           } else null,
           onSignOut = handleSignOut,
           onDismiss = { viewModel.setShowProfileDialog(false) },
+          photoUrl = photoUrl,
         )
       }
 

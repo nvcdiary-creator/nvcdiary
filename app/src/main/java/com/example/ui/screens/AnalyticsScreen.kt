@@ -66,23 +66,44 @@ fun AnalyticsScreen(
   modifier: Modifier = Modifier,
 ) {
   val isOfficer = callerProfile.roleCode == "o"
-  val scopedBundles = remember(callerProfile, teamBundles, divisionFilter, branchFilter, employeeFilter) {
+  val scopedSubordinates = remember(callerProfile, teamBundles, divisionFilter, branchFilter, employeeFilter) {
     if (isOfficer) {
-      listOf(EmployeeWorkloadBundle(callerProfile, ownWorkEntries, ownStatusLogs))
+      emptyList()
     } else {
-      val list = WorkloadAnalytics.filterBundlesByScope(
+      WorkloadAnalytics.filterBundlesByScope(
         caller = callerProfile,
         bundles = teamBundles,
         divisionFilter = divisionFilter,
         branchFilter = branchFilter,
         employeeId = employeeFilter,
       )
-      list.ifEmpty { listOf(EmployeeWorkloadBundle(callerProfile, ownWorkEntries, ownStatusLogs)) }
+    }
+  }
+  val scopedBundles = remember(isOfficer, callerProfile, ownWorkEntries, ownStatusLogs, scopedSubordinates, employeeFilter) {
+    if (isOfficer) {
+      listOf(EmployeeWorkloadBundle(callerProfile, ownWorkEntries, ownStatusLogs))
+    } else if (callerProfile.roleCode in listOf("d", "b") && employeeFilter == null) {
+      scopedSubordinates
+    } else {
+      scopedSubordinates
     }
   }
 
-  val allWork = remember(scopedBundles) { scopedBundles.flatMap { it.workEntries } }
-  val allLogs = remember(scopedBundles) { scopedBundles.flatMap { it.statusLogs } }
+  val allWork = remember(isOfficer, scopedBundles, ownWorkEntries, callerProfile.roleCode, employeeFilter) {
+    val subWork = scopedBundles.flatMap { it.workEntries }
+    when {
+      isOfficer -> ownWorkEntries
+      callerProfile.roleCode in listOf("d", "b") && employeeFilter == null -> ownWorkEntries + subWork
+      else -> subWork
+    }
+  }
+  val allLogs = remember(callerProfile, ownStatusLogs, scopedBundles, employeeFilter) {
+    if (employeeFilter != null) {
+      scopedBundles.flatMap { it.statusLogs }
+    } else {
+      WorkloadAnalytics.scopedComplaintLogs(callerProfile, ownStatusLogs, scopedBundles)
+    }
+  }
 
   val periodWork = remember(allWork, selectedPeriod) {
     WorkloadAnalytics.filterWorkEntries(allWork, selectedPeriod)
@@ -309,8 +330,8 @@ fun AnalyticsScreen(
       // Role-specific comparisons
       if (callerProfile.roleCode == "c" && divisionFilter == null) {
         Spacer(modifier = Modifier.height(14.dp))
-        val divItems = remember(teamBundles, selectedPeriod) {
-          WorkloadAnalytics.divisionComparisons(teamBundles, selectedPeriod)
+        val divItems = remember(scopedSubordinates, selectedPeriod) {
+          WorkloadAnalytics.divisionComparisons(scopedSubordinates, selectedPeriod)
         }
         DarkerCard(modifier = Modifier.fillMaxWidth()) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -334,8 +355,8 @@ fun AnalyticsScreen(
       if ((callerProfile.roleCode == "d" || (callerProfile.roleCode == "c" && divisionFilter != null)) && branchFilter == null) {
         Spacer(modifier = Modifier.height(14.dp))
         val targetDiv = divisionFilter ?: callerProfile.divisionIndex.toInt()
-        val branchItems = remember(teamBundles, targetDiv, selectedPeriod) {
-          WorkloadAnalytics.branchComparisons(teamBundles, targetDiv, selectedPeriod)
+        val branchItems = remember(scopedSubordinates, targetDiv, selectedPeriod) {
+          WorkloadAnalytics.branchComparisons(scopedSubordinates, targetDiv, selectedPeriod)
         }
         DarkerCard(modifier = Modifier.fillMaxWidth()) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -358,8 +379,8 @@ fun AnalyticsScreen(
 
       if (!isOfficer && employeeFilter == null) {
         Spacer(modifier = Modifier.height(14.dp))
-        val empItems = remember(scopedBundles, selectedPeriod) {
-          WorkloadAnalytics.employeeComparisons(scopedBundles, selectedPeriod)
+        val empItems = remember(scopedSubordinates, selectedPeriod) {
+          WorkloadAnalytics.employeeComparisons(scopedSubordinates, selectedPeriod)
         }
         DarkerCard(modifier = Modifier.fillMaxWidth()) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

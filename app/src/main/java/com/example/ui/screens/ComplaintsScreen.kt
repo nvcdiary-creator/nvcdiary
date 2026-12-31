@@ -61,11 +61,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.core.NepaliUtils
+import com.example.core.WorkloadAnalytics
 import com.example.data.ComplaintPeriod
 import com.example.data.ComplaintStatusLog
+import com.example.data.EmployeeWorkloadBundle
 import com.example.ui.components.DarkerCard
 import com.example.ui.components.NepaliEmptyState
 import com.example.ui.components.PeriodPillBar
+import com.example.ui.components.StatusBadge
 import com.example.ui.components.TaskIconBadge
 import com.example.ui.theme.NvcTheme
 import kotlin.math.max
@@ -80,6 +83,8 @@ fun ComplaintsScreen(
   onPeriodChange: (ComplaintPeriod) -> Unit,
   onAddLog: (logType: String, amount: Long, clearInput: () -> Unit) -> Unit,
   onUndoLast: () -> Unit,
+  ownStatusLogsCount: Int = statusLogs.size,
+  subordinateBundles: List<EmployeeWorkloadBundle> = emptyList(),
   modifier: Modifier = Modifier,
 ) {
   val nowMs = remember { NepaliUtils.todayMs() }
@@ -283,7 +288,7 @@ fun ComplaintsScreen(
         }
       }
 
-      if (!readOnly && statusLogs.isNotEmpty()) {
+      if (!readOnly && ownStatusLogsCount > 0) {
         Spacer(modifier = Modifier.height(8.dp))
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
           TextButton(
@@ -293,7 +298,64 @@ fun ComplaintsScreen(
           ) {
             Icon(Icons.Rounded.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(6.dp))
-            Text("पछिल्लो इन्ट्री हटाउनुहोस्", style = MaterialTheme.typography.labelLarge)
+            Text("मेरो पछिल्लो इन्ट्री हटाउनुहोस्", style = MaterialTheme.typography.labelLarge)
+          }
+        }
+      }
+
+      // Subordinate Complaint Breakdown (for Centre Chief, Division Chief, Branch Chief)
+      val subSummaries = remember(subordinateBundles, fromMs) {
+        WorkloadAnalytics.complaintSummaryByBundle(subordinateBundles, fromMs)
+      }
+      if (subSummaries.isNotEmpty()) {
+        Spacer(modifier = Modifier.height(14.dp))
+        DarkerCard(
+          modifier = Modifier.fillMaxWidth(),
+          containerColor = NvcTheme.colors.cardSurface,
+        ) {
+          Text(
+            text = "मातहत कर्मचारी अनुसार उजुरी सारांश",
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onBackground,
+          )
+          Spacer(modifier = Modifier.height(10.dp))
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            subSummaries.forEach { item ->
+              Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = NvcTheme.colors.inputSurface,
+                border = BorderStroke(1.dp, NvcTheme.colors.cardBorder),
+              ) {
+                Row(
+                  modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                      text = item.title,
+                      style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                      color = MaterialTheme.colorScheme.onBackground,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                      text = "${selectedPeriod.word} थप: ${NepaliUtils.np(item.count)} • फर्छ्यौट: ${NepaliUtils.np(item.minutes)}",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = NvcTheme.colors.textSecondary,
+                    )
+                  }
+                  item.badgeText?.let { b ->
+                    StatusBadge(
+                      text = b,
+                      color = NvcTheme.colors.accentAmber,
+                      backgroundColor = NvcTheme.colors.tintAmber,
+                    )
+                  }
+                }
+              }
+            }
           }
         }
       }

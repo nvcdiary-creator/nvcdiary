@@ -1,0 +1,41 @@
+name: Build iOS (.ipa / .app)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Build Shared KMP iOS Framework
+        run: |
+          gradle :shared:linkReleaseFrameworkIosArm64
+
+      - name: Build Unsigned iOS Archive (.xcarchive)
+        run: |
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/NvcDiary.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            archive
+
+      - name: Package Unsigned IPA (for AltStore / Sideloadly / Enterprise)
+        run: |
+          mkdir -p build/Payload
+          cp -r build/NvcDiary.xcarchive/Products/Applications/NvcDiary.app build/Payload/
+          cd build && zip -r NvcDiary-unsigned.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NvcDiary-iOS-IPA
+          path: build/NvcDiary-unsigned.ipa

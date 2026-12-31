@@ -87,6 +87,67 @@ object WorkloadAnalytics {
     return RoleScopedWorkload(ownBundle = ownBundle, subordinateBundles = subordinates)
   }
 
+  /**
+   * Returns authorized complaint logs for the logged-in user:
+   * - केन्द्र प्रमुख (c): subordinate d, b, o across organization
+   * - महाशाखा प्रमुख (d): own + subordinate b, o in own division
+   * - शाखा प्रमुख (b): own + subordinate o in own branch
+   * - अधिकृत (o): own only
+   */
+  fun scopedComplaintLogs(
+    caller: UserProfile,
+    ownLogs: List<ComplaintStatusLog>,
+    allBundles: List<EmployeeWorkloadBundle>,
+  ): List<ComplaintStatusLog> {
+    if (caller.roleCode == "o") return ownLogs.distinctBy { it.id }
+    val split = splitOwnAndSubordinates(
+      caller = caller,
+      ownWorkEntries = emptyList(),
+      ownStatusLogs = ownLogs,
+      allBundles = allBundles,
+    )
+    val combined = buildList {
+      if (caller.roleCode in listOf("d", "b")) {
+        addAll(ownLogs)
+      }
+      split.subordinateBundles.forEach { addAll(it.statusLogs) }
+    }
+    return combined
+      .distinctBy { it.id.ifBlank { "${it.userId}_${it.dayMs}_${it.logType}_${it.amount}" } }
+      .sortedWith(
+        compareBy<ComplaintStatusLog> { it.dayMs }
+          .thenBy { it.createdAt?.seconds ?: 0L }
+          .thenBy { it.id }
+      )
+  }
+
+  fun complaintSummaryByBundle(
+    bundles: List<EmployeeWorkloadBundle>,
+    fromMs: Long,
+  ): List<ComparisonItem> {
+    return bundles
+      .distinctBy { it.profile.userId }
+      .mapNotNull { b ->
+        val logs = b.statusLogs
+        val periodAdded = logs.filter { it.logType == "added" && it.dayMs >= fromMs }.sumOf { it.amount }
+        val periodResolved = logs.filter { it.logType == "resolved" && it.dayMs >= fromMs }.sumOf { it.amount }
+        val totalAdded = logs.filter { it.logType == "added" }.sumOf { it.amount }
+        val totalResolved = logs.filter { it.logType == "resolved" }.sumOf { it.amount }
+        val active = (totalAdded - totalResolved).coerceAtLeast(0L)
+        if (totalAdded == 0L && totalResolved == 0L) return@mapNotNull null
+        val divName = NvcOrg.DIVISIONS.getOrNull(b.profile.divisionIndex.toInt())?.name.orEmpty()
+        ComparisonItem(
+          id = b.profile.userId,
+          title = b.profile.displayName.ifBlank { b.profile.officerName.ifBlank { b.profile.email } },
+          subtitle = "${NvcOrg.roleLabel(b.profile.roleCode)} • $divName",
+          count = periodAdded,
+          minutes = periodResolved,
+          badgeText = "चालु: ${NepaliUtils.np(active)}",
+        )
+      }
+      .sortedByDescending { it.count + it.minutes }
+  }
+
   fun filterBundlesByScope(
     caller: UserProfile,
     bundles: List<EmployeeWorkloadBundle>,
@@ -185,6 +246,12 @@ object WorkloadAnalytics {
     return NvcOrg.DIVISIONS.mapIndexed { divIdx, div ->
       val divBundles = unique.filter { it.profile.divisionIndex.toInt() == divIdx }
       val entries = filterWorkEntries(divBundles.flatMap { it.workEntries }, period)
+      val allLogs = divBundles.flatMap { it.statusLogs }
+      val pLogs = filterStatusLogs(allLogs, period)
+      val pAdded = pLogs.filter { it.logType == "added" }.sumOf { it.amount }
+      val pResolved = pLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
+      val totalAdded = allLogs.filter { it.logType == "added" }.sumOf { it.amount }
+      val totalResolved = allLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
       val divChief = divBundles.firstOrNull { it.profile.roleCode == "d" }
       val chiefInfo = divChief?.let { "प्रमुख: ${it.profile.displayName}" } ?: "महाशाखा प्रमुख: दर्ता छैन"
       ComparisonItem(
@@ -193,6 +260,10 @@ object WorkloadAnalytics {
         subtitle = "$chiefInfo • ${NepaliUtils.np(divBundles.size)} जनशक्ति",
         count = entries.sumOf { it.count },
         minutes = entries.sumOf { it.totalMinutes },
+        complaintAdded = pAdded,
+        complaintResolved = pResolved,
+        complaintActive = (totalAdded - totalResolved).coerceAtLeast(0L),
+        showComplaintStats = true,
       )
     }.sortedByDescending { it.minutes }
   }
@@ -210,6 +281,12 @@ object WorkloadAnalytics {
           it.profile.branchIndex.toInt() == branchIdx
       }
       val entries = filterWorkEntries(brBundles.flatMap { it.workEntries }, period)
+      val allLogs = brBundles.flatMap { it.statusLogs }
+      val pLogs = filterStatusLogs(allLogs, period)
+      val pAdded = pLogs.filter { it.logType == "added" }.sumOf { it.amount }
+      val pResolved = pLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
+      val totalAdded = allLogs.filter { it.logType == "added" }.sumOf { it.amount }
+      val totalResolved = allLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
       val officersCount = brBundles.count { it.profile.roleCode == "o" }
       val branchChief = brBundles.firstOrNull { it.profile.roleCode == "b" }
       val chiefLabel = branchChief?.let { "शाखा प्रमुख: ${it.profile.displayName}" } ?: "शाखा प्रमुख: दर्ता छैन"
@@ -219,6 +296,10 @@ object WorkloadAnalytics {
         subtitle = "$chiefLabel • ${NepaliUtils.np(officersCount)} अधिकृत",
         count = entries.sumOf { it.count },
         minutes = entries.sumOf { it.totalMinutes },
+        complaintAdded = pAdded,
+        complaintResolved = pResolved,
+        complaintActive = (totalAdded - totalResolved).coerceAtLeast(0L),
+        showComplaintStats = true,
       )
     }.sortedByDescending { it.minutes }
   }
@@ -234,6 +315,11 @@ object WorkloadAnalytics {
       .filter { roleFilter == null || it.profile.roleCode == roleFilter }
       .map { b ->
         val entries = filterWorkEntries(b.workEntries, period)
+        val pLogs = filterStatusLogs(b.statusLogs, period)
+        val pAdded = pLogs.filter { it.logType == "added" }.sumOf { it.amount }
+        val pResolved = pLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
+        val totalAdded = b.statusLogs.filter { it.logType == "added" }.sumOf { it.amount }
+        val totalResolved = b.statusLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
         val todayCount = b.workEntries.filter { it.day == todayIso }.sumOf { it.count }
         val divName = NvcOrg.DIVISIONS.getOrNull(b.profile.divisionIndex.toInt())?.name.orEmpty()
         ComparisonItem(
@@ -243,6 +329,10 @@ object WorkloadAnalytics {
           count = entries.sumOf { it.count },
           minutes = entries.sumOf { it.totalMinutes },
           badgeText = if (todayCount == 0L) "आज शून्य" else null,
+          complaintAdded = pAdded,
+          complaintResolved = pResolved,
+          complaintActive = (totalAdded - totalResolved).coerceAtLeast(0L),
+          showComplaintStats = true,
         )
       }
       .sortedByDescending { it.minutes }

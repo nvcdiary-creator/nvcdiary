@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "NVC Diary"
 
-include(":app")
+include(":app", ":shared")

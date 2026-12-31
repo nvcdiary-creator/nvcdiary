@@ -147,8 +147,12 @@ fun DashboardScreen(
   val activeWorkEntries = remember(roleCode, workEntries, drillSubordinates) {
     if (isLeader) drillSubordinates.flatMap { it.workEntries } else workEntries
   }
-  val activeStatusLogs = remember(roleCode, statusLogs, drillSubordinates) {
-    if (isLeader) drillSubordinates.flatMap { it.statusLogs } else statusLogs
+  val activeStatusLogs = remember(roleCode, callerProfile, statusLogs, drillSubordinates, drillEmployeeId) {
+    when {
+      !isLeader -> statusLogs
+      drillEmployeeId != null -> drillSubordinates.flatMap { it.statusLogs }
+      else -> WorkloadAnalytics.scopedComplaintLogs(callerProfile, statusLogs, drillSubordinates)
+    }
   }
 
   val nowMs = remember { NepaliUtils.todayMs() }
@@ -396,7 +400,7 @@ fun DashboardScreen(
               text = buildString {
                 append(
                   when (roleCode) {
-                    "c" -> "संस्था"
+                    "c" -> "केन्द्र"
                     "d" -> "मेरो महाशाखा"
                     else -> "मेरो शाखा"
                   }
@@ -698,8 +702,40 @@ fun DashboardScreen(
           }
 
           if (drillEmployeeId != null) {
+            val empBundle = scoped.subordinateBundles.firstOrNull { it.profile.userId == drillEmployeeId }
             val empWork = remember(filteredWork) { filteredWork.take(15) }
+            val empLogs = empBundle?.statusLogs.orEmpty()
+            val empPeriodLogs = remember(empLogs, selectedPeriod) {
+              WorkloadAnalytics.filterStatusLogs(empLogs, selectedPeriod)
+            }
+            val empAdded = empPeriodLogs.filter { it.logType == "added" }.sumOf { it.amount }
+            val empResolved = empPeriodLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
+            val empTotalAdded = empLogs.filter { it.logType == "added" }.sumOf { it.amount }
+            val empTotalResolved = empLogs.filter { it.logType == "resolved" }.sumOf { it.amount }
+            val empActive = (empTotalAdded - empTotalResolved).coerceAtLeast(0L)
+
             Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              StatusBadge(
+                text = "${selectedPeriod.label} थप: ${NepaliUtils.np(empAdded)}",
+                color = NvcTheme.colors.accentBlue,
+                backgroundColor = NvcTheme.colors.tintBlue,
+              )
+              StatusBadge(
+                text = "${selectedPeriod.label} फर्छ्यौट: ${NepaliUtils.np(empResolved)}",
+                color = NvcTheme.colors.accentEmerald,
+                backgroundColor = NvcTheme.colors.tintEmerald,
+              )
+              StatusBadge(
+                text = "चालु: ${NepaliUtils.np(empActive)}",
+                color = NvcTheme.colors.accentAmber,
+                backgroundColor = NvcTheme.colors.tintAmber,
+              )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             if (empWork.isEmpty()) {
               Text(
                 text = "यस अवधिमा कुनै कार्य अभिलेख छैन।",

@@ -112,18 +112,20 @@ fun TeamScreen(
         Column(modifier = Modifier.weight(1f)) {
           Text(
             text = when (callerProfile.roleCode) {
-              "c" -> "संस्थागत संरचना र कर्मचारी"
+              "c" -> "संरचना र कर्मचारी"
               "d" -> "महाशाखाका शाखा र कर्मचारी"
               else -> "शाखाका कर्मचारी र गतिविधि"
             },
             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onBackground,
           )
-          Text(
-            text = "${NepaliUtils.np(scopedBundles.size)} कर्मचारी • ड्रिल-डाउन दृश्य",
-            style = MaterialTheme.typography.bodySmall,
-            color = NvcTheme.colors.textSecondary,
-          )
+          if (callerProfile.roleCode != "c") {
+            Text(
+              text = "${NepaliUtils.np(scopedBundles.size)} कर्मचारी",
+              style = MaterialTheme.typography.bodySmall,
+              color = NvcTheme.colors.textSecondary,
+            )
+          }
         }
         if (isRefreshing) {
           CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
